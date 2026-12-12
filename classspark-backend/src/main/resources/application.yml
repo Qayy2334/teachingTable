@@ -1,0 +1,31 @@
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  tomcat:
+    max-http-form-post-size: 110MB
+spring:
+  application:
+    name: classspark
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/classspark}
+    username: ${DB_USERNAME:classspark}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 110MB
+classspark:
+  storage-root: ${STORAGE_ROOT:./data/courseware}
+  secure-cookie: ${SECURE_COOKIE:true}
+  allow-registration: ${ALLOW_REGISTRATION:false}
+  initial-email: ${INITIAL_EMAIL:}
+  initial-password: ${INITIAL_PASSWORD:}
+  session-hours: ${SESSION_HOURS:168}
+logging:
+  level:
+    org.apache.pdfbox: ERROR

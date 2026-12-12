@@ -1,0 +1,26 @@
+# Dependencies and generated build output
+**/node_modules/
+**/dist/
+**/target/
+**/public/pdf-assets/
+*.tsbuildinfo
+*.jar
+*.zip
+
+# Local configuration and credentials
+**/.env
+**/.env.*
+!**/.env*.example
+
+# Server runtime data (src/data is source code and stays tracked)
+/classspark-backend/data/
+/deploy/data/
+/data/
+*.log
+
+# Local tooling and editor state
+.DS_Store
+**/.idea/
+**/.vscode/
+*.iml
+**/.sites-runtime/

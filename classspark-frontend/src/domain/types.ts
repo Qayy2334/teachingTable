@@ -1,0 +1,17 @@
+import type { CoursewareLaunch } from './courseware';
+export type Subject = { id: string; name: string; icon: string; color: string };
+export type SchoolClass = { id: string; name: string; description: string; color: string; archived?: boolean };
+export type Student = { id: string; classId: string; number: string; name: string; avatar: number; archived?: boolean };
+export type Question = { id: string; text: string; options: string[]; answer: number; explanation: string };
+export type QuestionBank = { id: string; subjectId: string; name: string; description: string; icon: string; updatedAt: number; questions: Question[] };
+export type Quota = { mode: 'unlimited' | 'matches' | 'losses'; limit: number };
+export type SeatPlan = { rows: number; cols: number; aisles: number[]; blocked: number[]; locked: number[]; assignments: Record<number, string>; updatedAt?: number };
+export type PlayerRound = { studentId: string; name: string; number: string; avatar: number; questions: Question[]; answers: { questionId: string; choice: number; at: number }[]; finishedAt?: number };
+export type ActiveMatch = { coursewareContext?: CoursewareLaunch; id: string; classId: string; subjectId: string; bankId: string; bankName: string; count: number; duration: number; startedAt: number; players: [PlayerRound, PlayerRound] };
+export type PlayerResult = PlayerRound & { score: number; correct: number; wrong: number; unanswered: number; elapsed: number };
+export type Match = { coursewareContext?: CoursewareLaunch; id: string; classId: string; subjectId: string; bankName: string; createdAt: number; count: number; duration: number; status: 'completed' | 'revoked' | 'cancelled'; players: [PlayerResult, PlayerResult]; winner: 0 | 1 | null; reason?: string };
+export type Workspace = { version: 1; classes: SchoolClass[]; students: Student[]; subjects: Subject[]; banks: QuestionBank[]; matches: Match[]; quotas: Record<string, Quota>; seats: Record<string, SeatPlan>; activeMatch?: ActiveMatch; profile: { name: string; school: string } };
+export type Standing = { student: Student; points: number; played: number; wins: number; losses: number; draws: number; rank: number };
+export type Account = { id: string; email: string; name: string; salt: string; hash: string };
+export const DEFAULT_QUOTA: Quota = { mode: 'unlimited', limit: 5 };
+export const DEFAULT_SEATS: SeatPlan = { rows: 6, cols: 6, aisles: [2, 4], blocked: [], locked: [], assignments: {} };

@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { createWorkspace } from '../data/seed';
+import { answerRound, commitMatch, eligibility, finishMatch, getStandings, makeMatch, moveStudent, randomizeSeats, resizeSeats, weekKey } from './engine';
+import type { Match, SeatPlan } from './types';
+import { DEFAULT_QUOTA } from './types';
+import { mergeQuestions, validateQuestions, validateStudents } from '../services/excel';
+
+const fixture = () => { const data = createWorkspace(); data.matches = []; return data; };
+describe('课堂排位规则', () => {
+  it('双方抽相同题目，独立乱序后答案仍能正确定位', () => {
+    const data = fixture();
+    const match = makeMatch(data, 'class0', 'chinese', 'idioms', ['class0-s0', 'class0-s1'], 10, 180000, DEFAULT_QUOTA);
+    expect(match.players[0].questions.map(q => q.id).sort()).toEqual(match.players[1].questions.map(q => q.id).sort());
+    for (const player of match.players) for (const question of player.questions) {
+      const original = data.banks[0].questions.find(q => q.id === question.id)!;
+      expect(question.options[question.answer]).toBe(original.options[original.answer]);
+    }
+  });
+  it('同一道题重复点击只计一次，截止时间后的答案无效', () => {
+    const data = fixture();
+    const match = makeMatch(data, 'class0', 'chinese', 'idioms', ['class0-s0', 'class0-s1'], 5, 180000, DEFAULT_QUOTA);
+    const q = match.players[0].questions[0];
+    const once = answerRound(match, 0, q.id, q.answer, match.startedAt + 10);
+    const twice = answerRound(once, 0, q.id, q.answer, match.startedAt + 11);
+    expect(twice.players[0].answers).toHaveLength(1);
+    expect(answerRound(once, 1, once.players[1].questions[0].id, 0, match.startedAt + match.duration).players[1].answers).toHaveLength(0);
+  });
+  it('未答按错扣分，双方超时同分则平局，平局占场次但不计失败', () => {
+    const data = fixture(); const active = makeMatch(data, 'class0', 'chinese', 'idioms', ['class0-s0', 'class0-s1'], 10, 180000, DEFAULT_QUOTA);
+    const result = finishMatch(active, active.startedAt + active.duration);
+    expect(result.players[0].score).toBe(-50); expect(result.winner).toBeNull();
+    data.matches = [result]; const standing = getStandings(data, 'class0', 'chinese').find(s => s.student.id === 'class0-s0')!;
+    expect(standing).toMatchObject({ points: 0, played: 1, losses: 0, draws: 1 });
+  });
+  it('同分比较实际完成用时，结算幂等', () => {
+    const data = fixture(); let active = makeMatch(data, 'class0', 'chinese', 'idioms', ['class0-s0', 'class0-s1'], 1, 180000, DEFAULT_QUOTA);
+    active = answerRound(active, 0, active.players[0].questions[0].id, active.players[0].questions[0].answer, active.startedAt + 3000);
+    active = answerRound(active, 1, active.players[1].questions[0].id, active.players[1].questions[0].answer, active.startedAt + 4000);
+    expect(finishMatch(active).winner).toBe(0);
+    data.activeMatch = active; const once = commitMatch(data, active.id); const twice = commitMatch(once, active.id);
+    expect(twice.matches).toHaveLength(1); expect(twice.activeMatch).toBeUndefined();
+  });
+  it('撤销需重放流水，零分输局撤销后不能凭空加 5 分', () => {
+    const data = fixture(), start = Date.now() - 30000;
+    const active = makeMatch(data, 'class0', 'chinese', 'idioms', ['class0-s0', 'class0-s1'], 1, 180000, DEFAULT_QUOTA);
+    const record = finishMatch(active);
+    data.matches = [{ ...record, id: 'loss', createdAt: start, winner: 1 }, { ...record, id: 'win', createdAt: start + 1, winner: 0 }];
+    expect(getStandings(data, 'class0', 'chinese').find(s => s.student.id === 'class0-s0')?.points).toBe(10);
+    data.matches[0].status = 'revoked';
+    const row = getStandings(data, 'class0', 'chinese').find(s => s.student.id === 'class0-s0')!;
+    expect(row.points).toBe(10); expect(row.played).toBe(1); expect(row.losses).toBe(0);
+  });
+  it('分科、按周隔离；周一以 UTC+8 为分界', () => {
+    expect(weekKey(Date.parse('2026-12-13T15:59:59Z'))).toBe('2026-12-07');
+    expect(weekKey(Date.parse('2026-12-13T16:00:00Z'))).toBe('2026-12-14');
+    const data = createWorkspace();
+    expect(getStandings(data, 'class0', 'chinese', '2020-01-06').every(s => s.points === 0 && s.played === 0)).toBe(true);
+    const row = getStandings(data, 'class0', 'chinese')[0];
+    expect(eligibility({ ...row, played: 5 }, { mode: 'matches', limit: 5 })).toBeTruthy();
+    expect(eligibility({ ...row, losses: 3 }, { mode: 'losses', limit: 3 })).toBeTruthy();
+  });
+});
+describe('随机排座与锁定', () => {
+  it('随机排座保持锁定学生、排除空位，且每名学生只出现一次', () => {
+    const students = fixture().students.filter(s => s.classId === 'class0').slice(0, 5);
+    const plan: SeatPlan = { rows: 2, cols: 3, aisles: [], blocked: [5], locked: [0], assignments: { 0: students[0].id } };
+    const result = randomizeSeats(plan, students, () => .23);
+    expect(result.assignments[0]).toBe(students[0].id); expect(result.assignments[5]).toBeUndefined();
+    expect(new Set(Object.values(result.assignments)).size).toBe(5);
+    expect(() => randomizeSeats(plan, [...students, { ...students[0], id: 'extra' }])).toThrow('座位不足');
+  });
+  it('支持换位、移回待安排区；锁定不能被覆盖', () => {
+    const plan: SeatPlan = { rows: 2, cols: 2, aisles: [], blocked: [], locked: [3], assignments: { 0: 'a', 1: 'b', 3: 'c' } };
+    expect(moveStudent(plan, 'a', 1).assignments).toEqual({ 0: 'b', 1: 'a', 3: 'c' });
+    expect(moveStudent(plan, 'a', null).assignments[0]).toBeUndefined();
+    expect(() => moveStudent(plan, 'a', 3)).toThrow(); expect(() => moveStudent(plan, 'c', 2)).toThrow();
+    const resized = resizeSeats(plan, 2, 1); expect(resized.assignments).toEqual({ 0: 'a' }); expect(resized.locked).toEqual([]);
+  });
+});
+describe('导入校验与更新', () => {
+  it('学号保留前导零，跨班可重复，同班不可重复', () => {
+    const result = validateStudents([{ 班级: '一班', 学号: '001', 姓名: '张明' }, { 班级: '二班', 学号: '001', 姓名: '李华' }, { 班级: '一班', 学号: '001', 姓名: '王芳' }]);
+    expect(result.values).toHaveLength(2); expect(result.values[0].number).toBe('001'); expect(result.issues[0].row).toBe(4);
+  });
+  it('错误答案与重复选项阻止导入；追加去重，替换保留文件内容', () => {
+    const base = { 题目: '画蛇添＿', 选项A: '足', 选项B: '脚', 选项C: '尾', 选项D: '头', 正确答案: 'A' };
+    expect(validateQuestions([{ ...base, 正确答案: 'E' }]).issues).toHaveLength(1);
+    expect(validateQuestions([{ ...base, 选项D: '足' }]).issues).toHaveLength(1);
+    const questions = validateQuestions([base]).values;
+    expect(mergeQuestions(questions, questions, 'append')).toMatchObject({ duplicate: 1, added: 0 });
+    expect(mergeQuestions(questions, [], 'replace')).toMatchObject({ values: [], removed: 1 });
+  });
+});
