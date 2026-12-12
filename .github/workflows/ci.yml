@@ -63,6 +63,10 @@ jobs:
           cache: maven
           cache-dependency-path: classspark-backend/pom.xml
 
+      - name: 运行测试并构建
+        working-directory: classspark-backend
+        run: mvn -B -s maven-settings.xml verify
+
   publish:
     name: 发布镜像 (${{ matrix.service }})
     needs: [frontend, backend]
@@ -117,6 +121,3 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
-
-      - name: 运行测试并构建
-        run: mvn -B -s maven-settings.xml verify
