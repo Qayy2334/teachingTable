@@ -110,12 +110,15 @@ jobs:
       - name: 设置 Docker 构建环境
         uses: docker/setup-buildx-action@v4
 
-      - name: 构建并推送镜像
+      - name: 构建镜像并加载到 Docker
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          push: true
+          load: true
+          push: false
+          provenance: false
+          sbom: false
           tags: |
             ${{ steps.image.outputs.prefix }}-${{ matrix.service }}:latest
             ${{ steps.image.outputs.prefix }}-${{ matrix.service }}:sha-${{ github.sha }}
@@ -124,3 +127,13 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: 上传镜像到腾讯云
+        timeout-minutes: 10
+        env:
+          IMAGE_PREFIX: ${{ steps.image.outputs.prefix }}
+          SERVICE: ${{ matrix.service }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          docker push "${IMAGE_PREFIX}-${SERVICE}:sha-${COMMIT_SHA}"
+          docker push "${IMAGE_PREFIX}-${SERVICE}:latest"
