@@ -1,6 +1,7 @@
 import type { ActiveMatch, Match, PlayerResult, PlayerRound, Question, Quota, SeatPlan, Standing, Student, Workspace } from './types';
 
-export const uid = () => crypto.randomUUID();
+import { uid } from './id';
+export { uid } from './id';
 export function weekKey(time: number = Date.now()): string {
   const d = new Date(time + 8 * 3600_000);
   d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);

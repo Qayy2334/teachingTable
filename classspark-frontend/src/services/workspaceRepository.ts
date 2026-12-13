@@ -1,6 +1,7 @@
 import { apiEnabled, request } from './httpClient';
 import type { Account, Workspace } from '../domain/types';
 import { createWorkspace } from '../data/seed';
+import { uid } from '../domain/id';
 
 // This boundary is the only place that persists application data.
 // Replace the gateway with API-backed domain operations when the backend is ready.
@@ -29,7 +30,7 @@ export async function register(email: string, password: string, name: string): P
   const users = accounts(); email = email.trim().toLowerCase();
   if (users.some(a => a.email === email)) throw new Error('这个邮箱已在本浏览器注册');
   if (password.length < 8) throw new Error('密码至少需要 8 位');
-  const salt = crypto.randomUUID(), id = crypto.randomUUID();
+  const salt = uid(), id = uid();
   const user: Account = { id, email, name, salt, hash: await hashPassword(password, salt) };
   localStorage.setItem('classspark:accounts', JSON.stringify([...users, user]));
   const data = createWorkspace(false); data.profile.name = name;

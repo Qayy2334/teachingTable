@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Check, CircleHelp, Clock3, Flag, Play, Settings2, ShieldCheck, Shuffle, Swords, Users } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWorkspace } from '../hooks/useWorkspace';
-import { eligibility, getStandings, makeMatch, shuffle } from '../domain/engine';
+import { eligibility, getStandings, makeMatch, shuffle, uid } from '../domain/engine';
 import { coursewareReturnPath, readCoursewareLaunch } from '../domain/courseware';
 import { DEFAULT_QUOTA } from '../domain/types';
 import type { Quota } from '../domain/types';
@@ -27,7 +27,7 @@ export function Arena() {
     try {
       if (data.activeMatch) { navigate('/battle'); return; }
       if (selected.length !== 2) throw new Error('请选择两名参赛学生');
-      if (remote) { await command('/matches', { requestId: crypto.randomUUID(), classId, subjectId, bankId, studentIds: selected, count, duration: minutes * 60000, quota, ...(lesson ? {coursewareContext: lesson} : {}) }); navigate('/battle'); return; }
+      if (remote) { await command('/matches', { requestId: uid(), classId, subjectId, bankId, studentIds: selected, count, duration: minutes * 60000, quota, ...(lesson ? {coursewareContext: lesson} : {}) }); navigate('/battle'); return; }
       const match = makeMatch(data, classId, subjectId, bankId, selected as [string, string], count, minutes * 60000, quota);
       if (lesson) match.coursewareContext = lesson;
       update(d => ({ ...d, quotas: { ...d.quotas, [classId + ':' + subjectId]: quota }, activeMatch: match }));
