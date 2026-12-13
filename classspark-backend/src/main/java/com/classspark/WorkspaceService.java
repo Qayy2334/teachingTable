@@ -30,7 +30,25 @@ public class WorkspaceService {
         ArrayNode matches=Json.array();for(var match:rows("SELECT payload,status FROM cs_match WHERE teacher_id=? ORDER BY created_at,id",owner)){if("active".equals(Json.text(match,"status")))data.set("activeMatch",match);else matches.add(match);}data.set("matches",matches);return data;
     }
     @Transactional public ObjectNode save(String owner,long revision,ObjectNode data){
-        long current=lock(owner);if(current!=revision)throw ApiException.conflict("其他页面已修改数据，请刷新后重试");WorkspaceValidator.validate(data);replaceMetadata(owner,data);bump(owner);return envelope(owner);
+        long current=lock(owner);if(current!=revision)throw ApiException.conflict("其他页面已修改数据，请刷新后重试");WorkspaceValidator.validate(data);
+        Set<String> retained=new HashSet<>();for(var subject:data.path("subjects"))retained.add(Json.text(subject,"id"));
+        for(String id:db.queryForList("SELECT id FROM cs_subject WHERE teacher_id=?",String.class,owner))if(!retained.contains(id))requireUnusedSubject(owner,id);
+        replaceMetadata(owner,data);bump(owner);return envelope(owner);
+    }
+    @Transactional public ObjectNode deleteSubject(String owner,String id,long revision){
+        if(lock(owner)!=revision)throw ApiException.conflict("其他页面已修改数据，请刷新后重试");
+        if(db.queryForObject("SELECT COUNT(*) FROM cs_subject WHERE teacher_id=? AND id=?",Long.class,owner,id)==0)throw ApiException.missing();
+        if(db.queryForObject("SELECT COUNT(*) FROM cs_subject WHERE teacher_id=?",Long.class,owner)<=1)throw ApiException.bad("至少保留一个科目");
+        requireUnusedSubject(owner,id);
+        db.update("DELETE FROM cs_quota WHERE teacher_id=? AND subject_id=?",owner,id);
+        db.update("DELETE FROM cs_subject WHERE teacher_id=? AND id=?",owner,id);
+        bump(owner);return envelope(owner);
+    }
+    private void requireUnusedSubject(String owner,String id){
+        if(db.queryForObject("SELECT COUNT(*) FROM cs_match WHERE teacher_id=? AND subject_id=? AND status='active'",Long.class,owner,id)>0)throw ApiException.bad("该科目有正在进行的比赛，不能删除");
+        if(db.queryForObject("SELECT COUNT(*) FROM cs_bank WHERE teacher_id=? AND subject_id=?",Long.class,owner,id)>0)throw ApiException.bad("该科目下还有题库，请先处理题库后再删除");
+        if(db.queryForObject("SELECT COUNT(*) FROM cs_match WHERE teacher_id=? AND subject_id=?",Long.class,owner,id)>0)throw ApiException.bad("该科目有历史比赛记录，需保留科目以查看历史积分");
+        if(db.queryForObject("SELECT COUNT(*) FROM cs_courseware WHERE teacher_id=? AND payload->>'subjectId'=?",Long.class,owner,id)>0)throw ApiException.bad("该科目下还有课件（含回收站），请先调整课件所属科目或清理课件");
     }
     void replaceMetadata(String owner,ObjectNode data){
         for(String table:List.of("cs_question","cs_bank","cs_student","cs_class","cs_subject","cs_quota","cs_seat_plan"))db.update("DELETE FROM "+table+" WHERE teacher_id=?",owner);

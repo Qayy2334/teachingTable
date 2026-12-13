@@ -8,6 +8,7 @@ public final class WorkspaceValidator {
     public static void validate(ObjectNode data) {
         if(Json.write(data).length()>10*1024*1024)throw ApiException.bad("教学数据超过 10 MB，请拆分题库");
         var classes=Json.list(data,"classes",200);var subjects=Json.list(data,"subjects",100);var students=Json.list(data,"students",10000);var banks=Json.list(data,"banks",500);
+        if(subjects.isEmpty())throw ApiException.bad("至少保留一个科目");
         Set<String> classIds=unique(classes),subjectIds=unique(subjects);unique(students);unique(banks);
         Set<String> names=new HashSet<>(),numbers=new HashSet<>();Map<String,String> studentClasses=new HashMap<>();
         for(var c:classes) { if(!names.add(Json.required(c,"name",40)))throw ApiException.bad("班级名称重复");limited(c,"description",120); }

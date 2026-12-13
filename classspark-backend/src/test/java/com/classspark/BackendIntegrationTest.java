@@ -77,6 +77,59 @@ class BackendIntegrationTest {
         Client teacher=new Client().account();var saved=teacher.seed();var request=Fixtures.start();request.put("requestId",Json.uuid()).put("count",1).put("revision",saved.path("revision").asLong());((ObjectNode)request.path("quota")).put("mode","matches").put("limit",1);var opened=teacher.json("POST","/matches",request,200);teacher.json("POST","/matches",request,200);clock.now+=10001;var expired=teacher.get();assertEquals(-5,expired.path("workspace").path("matches").get(0).path("players").get(0).path("score").asInt());request.put("requestId",Json.uuid()).put("revision",expired.path("revision").asLong());teacher.call("POST","/matches",Json.write(request),400);
         ((ObjectNode)request.path("quota")).put("mode","unlimited");var second=teacher.json("POST","/matches",request,200);String id=Json.text(second.path("workspace").path("activeMatch"),"id");var cancelled=teacher.json("POST","/matches/"+id+"/cancel",Json.object(),200);assertEquals("cancelled",cancelled.path("workspace").path("matches").get(1).path("status").asText());assertEquals(2,cancelled.path("workspace").path("matches").size());
     }
+    @Test void deleteUnusedSubjectCleansQuotasAndChecksRevisionAndOwnership()throws Exception{
+        Client teacher=new Client().account(),other=new Client().account();var saved=teacher.seed();
+        ObjectNode data=(ObjectNode)saved.path("workspace").deepCopy();
+        ((ArrayNode)data.path("subjects")).add(Json.object().put("id","unused").put("name","未使用科目"));
+        ((ObjectNode)data.path("quotas")).set("c1:unused",Json.object().put("mode","matches").put("limit",3));
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        long revision=saved.path("revision").asLong();
+        other.json("POST","/subjects/unused/delete",Json.object().put("revision",other.get().path("revision").asLong()),404);
+        assertEquals(2,teacher.get().path("workspace").path("subjects").size());
+        var deleted=teacher.json("POST","/subjects/unused/delete",Json.object().put("revision",revision),200);
+        assertEquals(revision+1,deleted.path("revision").asLong());
+        assertEquals(1,deleted.path("workspace").path("subjects").size());
+        assertFalse(deleted.path("workspace").path("quotas").has("c1:unused"));
+        assertEquals(saved.path("workspace").path("banks"),deleted.path("workspace").path("banks"));
+        assertEquals(saved.path("workspace").path("students"),deleted.path("workspace").path("students"));
+        teacher.json("POST","/subjects/chinese/delete",Json.object().put("revision",revision),409);
+        teacher.json("POST","/subjects/chinese/delete",Json.object().put("revision",deleted.path("revision").asLong()),400);
+        assertEquals(3,other.get().path("workspace").path("subjects").size());
+    }
+    @Test void deletingSubjectProtectsBanksActiveMatchesAndHistory()throws Exception{
+        Client teacher=new Client().account();var saved=teacher.seed();ObjectNode data=(ObjectNode)saved.path("workspace").deepCopy();
+        ((ArrayNode)data.path("subjects")).add(Json.object().put("id","spare").put("name","其他科目"));
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        var bankError=teacher.json("POST","/subjects/chinese/delete",Json.object().put("revision",saved.path("revision").asLong()),400);
+        assertTrue(bankError.path("message").asText().contains("题库"));
+        var opened=teacher.start(saved,1);
+        var activeError=teacher.json("POST","/subjects/chinese/delete",Json.object().put("revision",opened.path("revision").asLong()),400);
+        assertTrue(activeError.path("message").asText().contains("正在进行"));
+        String id=Json.text(opened.path("workspace").path("activeMatch"),"id");
+        saved=teacher.json("POST","/matches/"+id+"/cancel",Json.object(),200);
+        data=(ObjectNode)saved.path("workspace").deepCopy();data.set("banks",Json.array());
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        var historyError=teacher.json("POST","/subjects/chinese/delete",Json.object().put("revision",saved.path("revision").asLong()),400);
+        assertTrue(historyError.path("message").asText().contains("历史比赛"));
+        data=(ObjectNode)saved.path("workspace").deepCopy();data.set("subjects",Json.array().add(Json.object().put("id","spare").put("name","其他科目")));data.set("quotas",Json.object());
+        teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),400);
+        assertEquals(2,teacher.get().path("workspace").path("subjects").size());
+        assertEquals(1,teacher.get().path("workspace").path("matches").size());
+    }
+    @Test void deletingSubjectProtectsCoursewareIncludingRecycleBin()throws Exception{
+        Client teacher=new Client().account();var saved=teacher.get();long revision=saved.path("revision").asLong();
+        var doc=Json.object().put("id","lesson").put("revision","v1").put("name","英语课件").put("subjectId","english").put("bankId","");
+        var stored=teacher.upload("lesson",doc,"lesson.pptx",pptx(),200);
+        var coursewareError=teacher.json("POST","/subjects/english/delete",Json.object().put("revision",revision),400);
+        assertTrue(coursewareError.path("message").asText().contains("课件"));
+        ObjectNode data=(ObjectNode)saved.path("workspace").deepCopy();ArrayNode subjects=Json.array();for(var subject:data.path("subjects"))if(!"english".equals(Json.text(subject,"id")))subjects.add(subject);data.set("subjects",subjects);
+        teacher.json("PUT","/workspace",Json.object().put("revision",revision).set("workspace",data),400);
+        teacher.upload("lesson",stored.deepCopy().put("trashedAt",clock.now),null,null,200);
+        teacher.json("POST","/subjects/english/delete",Json.object().put("revision",revision),400);
+        teacher.call("DELETE","/courseware/lesson",null,204);
+        var deleted=teacher.json("POST","/subjects/english/delete",Json.object().put("revision",revision),200);
+        assertEquals(2,deleted.path("workspace").path("subjects").size());
+    }
     @Test void coursewareFilePersistenceVersionIsolationAndTenantAccess()throws Exception{
         Client teacher=new Client().account(),other=new Client().account();teacher.seed();var doc=Json.object().put("id","lesson1").put("revision","v1").put("name","课件").put("subjectId","chinese").put("bankId","b1").put("description","").put("grade","").put("unit","").put("favorite",false);
         byte[] pptx=pptx();var stored=teacher.upload("lesson1",doc,"lesson.pptx",pptx,200);assertEquals(2,stored.path("pageCount").asInt());assertEquals(pptx.length,stored.path("size").asLong());assertArrayEquals(pptx,teacher.call("GET","/courseware/lesson1/file?revision=v1",null,200).body());other.call("GET","/courseware/lesson1/file?revision=v1",null,404);

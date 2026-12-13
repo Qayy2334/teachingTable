@@ -45,6 +45,7 @@ java -jar target/classspark-backend-1.0.0.jar
 | `GET /api/workspace` | 教学数据与版本；超时比赛在读取时自动结算 |
 | `PUT /api/workspace` | `{revision,workspace}`，保存班级、学生、科目、题库、座位和规则；比赛字段不接受客户端覆盖 |
 | `POST /api/workspace/reset` | `{revision}`，明确重置教学资料和比赛；课件独立保留 |
+| `POST /api/subjects/{id}/delete` | `{revision}`，删除当前教师的未使用科目及其参赛规则；至少保留一个科目，有题库、比赛或课件（含回收站）时拒绝删除 |
 | `POST /api/matches` | `{requestId,revision,classId,subjectId,bankId,studentIds:[id1,id2],count,duration,quota,coursewareContext?}` |
 | `POST /api/matches/{id}/answers` | `{side:0或1,questionId,choice:0至3}`，服务器记录时间 |
 | `POST /api/matches/{id}/finish` | 仅在双方完成或服务器截止后结算 |

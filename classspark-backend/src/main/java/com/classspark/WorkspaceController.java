@@ -12,6 +12,7 @@ public class WorkspaceController {
     @GetMapping("/workspace") Object get(Principal p){return workspace.get(p.getName());}
     @PutMapping("/workspace") Object save(Principal p,@RequestBody ObjectNode body){if(!body.path("workspace").isObject()||!body.path("revision").isIntegralNumber())throw ApiException.bad("工作区请求格式不正确");return workspace.save(p.getName(),body.path("revision").asLong(),(ObjectNode)body.path("workspace"));}
     @PostMapping("/workspace/reset") Object reset(Principal p,@RequestBody ObjectNode body){return workspace.reset(p.getName(),body.path("revision").asLong(-1));}
+    @PostMapping("/subjects/{id}/delete") Object deleteSubject(Principal p,@PathVariable String id,@RequestBody ObjectNode body){return workspace.deleteSubject(p.getName(),id,body.path("revision").asLong(-1));}
     @PostMapping("/matches") Object start(Principal p,@RequestBody ObjectNode body){return matches.start(p.getName(),body);}
     @PostMapping("/matches/{id}/answers") Object answer(Principal p,@PathVariable String id,@RequestBody ObjectNode body){return matches.answer(p.getName(),id,body);}
     @PostMapping("/matches/{id}/finish") Object finish(Principal p,@PathVariable String id){return matches.finish(p.getName(),id);}
