@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createDemoPptx } from '../data/coursewareDemo';
 import { clampPage, coursewareReturnPath, progressMatches, readCoursewareLaunch, validateCoursewareFile } from '../domain/courseware';
 import type { Courseware, CoursewareLaunch } from '../domain/courseware';
-import { coursewareRepository as repository } from './coursewareRepository';
+import { cleanLocalDeletion, coursewareRepository as repository } from './coursewareRepository';
 import { renderCourseware } from './coursewareRenderer';
 import { makeMatch, finishMatch } from '../domain/engine';
 import { createWorkspace } from '../data/seed';
@@ -39,6 +39,27 @@ describe('真实课件文件与课堂上下文', () => {
   });
 });
 describe('独立 IndexedDB 课件存储', () => {
+  it('删除题库解除同教师课件及回收站的关联，保留文件和其他教师数据', async () => {
+    const doc = document('delete-owner', 'bank-clean'), trash = { ...document('delete-owner', 'bank-trash'), trashedAt: 5 }, other = document('delete-other', 'bank-clean');
+    for (const value of [doc, trash, other]) await repository.save(value, new Blob(['keep-file']));
+    await repository.saveProgress({ ownerId: doc.ownerId, classId: 'c1', coursewareId: doc.id, revision: doc.revision, page: 2, updatedAt: 1 });
+    await cleanLocalDeletion(doc.ownerId, 'bank', 'idioms');
+    expect((await repository.get(doc.ownerId, doc.id))?.bankId).toBe('');
+    expect((await repository.get(doc.ownerId, trash.id))?.bankId).toBe('');
+    expect((await repository.get(doc.ownerId, trash.id))?.trashedAt).toBe(5);
+    expect((await repository.get(other.ownerId, other.id))?.bankId).toBe('idioms');
+    expect(await (await repository.file(doc))?.text()).toBe('keep-file');
+    expect((await repository.progress(doc.ownerId, 'c1', doc.id, doc.revision))?.page).toBe(2);
+  });
+  it('删除班级仅清理该教师该班的课件进度', async () => {
+    const progress = { ownerId: 'delete-progress', classId: 'c1', coursewareId: 'lesson', revision: 'v1', page: 2, updatedAt: 1 };
+    await repository.saveProgress(progress); await repository.saveProgress({ ...progress, classId: 'c2' }); await repository.saveProgress({ ...progress, ownerId: 'other-progress' });
+    await cleanLocalDeletion(progress.ownerId, 'class', 'c1');
+    expect(await repository.progress(progress.ownerId, 'c1', 'lesson', 'v1')).toBeUndefined();
+    expect((await repository.progress(progress.ownerId, 'c2', 'lesson', 'v1'))?.page).toBe(2);
+    expect((await repository.progress('other-progress', 'c1', 'lesson', 'v1'))?.page).toBe(2);
+  });
+
   it('原文件与封面保存后可读取，按教师隔离，回收站与恢复保留进度', async () => {
     const doc = document('teacher-a', 'isolation'), other = document('teacher-b', 'isolation');
     const cover = { kind: 'image' as const, src: 'data:image/png;base64,AA', width: 1280, height: 720 };

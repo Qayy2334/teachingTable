@@ -33,7 +33,31 @@ public class WorkspaceService {
         long current=lock(owner);if(current!=revision)throw ApiException.conflict("其他页面已修改数据，请刷新后重试");WorkspaceValidator.validate(data);
         Set<String> retained=new HashSet<>();for(var subject:data.path("subjects"))retained.add(Json.text(subject,"id"));
         for(String id:db.queryForList("SELECT id FROM cs_subject WHERE teacher_id=?",String.class,owner))if(!retained.contains(id))requireUnusedSubject(owner,id);
-        replaceMetadata(owner,data);bump(owner);return envelope(owner);
+        reconcileDeletions(owner,data);replaceMetadata(owner,data);bump(owner);return envelope(owner);
+    }
+    // Also protect metadata PUTs, so older clients cannot bypass deletion rules.
+    private Set<String> ids(JsonNode values){Set<String> result=new HashSet<>();for(var value:values)result.add(Json.text(value,"id"));return result;}
+    private void reconcileDeletions(String owner,ObjectNode next){
+        ObjectNode old=data(owner);Set<String> classes=ids(next.path("classes")),students=ids(next.path("students")),banks=ids(next.path("banks"));
+        var active=old.path("activeMatch");
+        if(active.isObject()){
+            if(!classes.contains(Json.text(active,"classId")))throw ApiException.bad("这个班级正在比赛，请先结束或取消比赛");
+            if(!banks.contains(Json.text(active,"bankId")))throw ApiException.bad("这个题库正在用于比赛，请先结束或取消比赛");
+            for(var player:active.path("players"))if(!students.contains(Json.text(player,"studentId")))throw ApiException.bad("所选学生正在比赛，请先结束或取消比赛");
+        }
+        for(var c:old.path("classes"))if(!classes.contains(Json.text(c,"id"))){
+            String id=Json.text(c,"id");
+            for(var match:rows("SELECT payload FROM cs_match WHERE teacher_id=? AND class_id=?",owner,id)){
+                match.put("className",Json.text(c,"name"));db.update("UPDATE cs_match SET payload=CAST(? AS jsonb) WHERE teacher_id=? AND id=?",Json.write(match),owner,Json.text(match,"id"));
+            }
+            db.update("DELETE FROM cs_courseware_progress WHERE teacher_id=? AND class_id=?",owner,id);
+        }
+        for(var b:old.path("banks"))if(!banks.contains(Json.text(b,"id"))){
+            for(var document:rows("SELECT payload FROM cs_courseware WHERE teacher_id=? AND payload->>'bankId'=?",owner,Json.text(b,"id"))){
+                document.put("bankId","").put("updatedAt",now()).put("serverVersion",document.path("serverVersion").asLong()+1);
+                db.update("UPDATE cs_courseware SET payload=CAST(? AS jsonb),updated_at=? WHERE teacher_id=? AND id=?",Json.write(document),now(),owner,Json.text(document,"id"));
+            }
+        }
     }
     @Transactional public ObjectNode deleteSubject(String owner,String id,long revision){
         if(lock(owner)!=revision)throw ApiException.conflict("其他页面已修改数据，请刷新后重试");

@@ -46,8 +46,12 @@ java -jar target/classspark-backend-1.0.0.jar
 | `PUT /api/workspace` | `{revision,workspace}`，保存班级、学生、科目、题库、座位和规则；比赛字段不接受客户端覆盖 |
 | `POST /api/workspace/reset` | `{revision}`，明确重置教学资料和比赛；课件独立保留 |
 | `POST /api/subjects/{id}/delete` | `{revision}`，删除当前教师的未使用科目及其参赛规则；至少保留一个科目，有题库、比赛或课件（含回收站）时拒绝删除 |
+| `POST /api/students/delete` | `{revision,classId,studentIds:[...]}`，单个或批量删除学生并清理座位；全批次校验，参赛学生不能删除 |
+| `POST /api/classes/{id}/delete` | `{revision}`，删除班级及其学生、座位、参赛规则和课件进度；历史比赛保留班级名称 |
+| `POST /api/banks/{id}/delete` | `{revision}`，删除题库及题目，解除课件关联（含回收站）；课件原文件和历史快照保留 |
+| `POST /api/banks/{id}/questions/delete` | `{revision,questionIds:[...]}`，单个或批量删除题目，当前比赛与历史快照不受影响 |
 | `POST /api/matches` | `{requestId,revision,classId,subjectId,bankId,studentIds:[id1,id2],count,duration,quota,coursewareContext?}` |
-| `POST /api/matches/{id}/answers` | `{side:0或1,questionId,choice:0至3}`，服务器记录时间 |
+| `POST /api/matches/{id}/answers` | `{side:0或1,questionId,choice:从0到该题选项数减1}`，服务器记录时间 |
 | `POST /api/matches/{id}/finish` | 仅在双方完成或服务器截止后结算 |
 | `POST /api/matches/{id}/cancel` | 取消活跃比赛，不计排位和名额 |
 | `POST /api/matches/{id}/revoke` | `{reason}`，撤销已完成记录并重新计算榜单 |
@@ -61,6 +65,8 @@ java -jar target/classspark-backend-1.0.0.jar
 | `DELETE /api/courseware/{id}` | 永久删除，要求先移入回收站 |
 
 所有写请求先获取 CSRF token，并把它放在 `X-XSRF-TOKEN` 请求头中；Cookie 也必须随请求发送。登录/退出后重新获取 token。前端已封装此流程。客户端遇到服务器明确的 CSRF 校验拒绝会重新获取并重试一次，其余写请求错误不会自动重复。
+
+删除操作需要当前 revision，并在一个事务内完成关联清理；选中记录部分失效、跨班或跨题库时整批拒绝。进行中比赛的班级、选手和题库不能删除；请先结束或取消比赛。元数据 PUT 同样执行这些保护。删除题库会递增关联课件的 serverVersion，避免旧页面重新绑定已删除的题库。无需修改数据库表结构或重新导入 SQL。
 
 ### 工作区写入
 

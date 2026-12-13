@@ -87,39 +87,40 @@ export function eligibility(s: Standing | undefined, quota: Quota): string | und
   if (quota.mode === 'matches' && s.played >= quota.limit) return `本周已参赛 ${s.played} 场`;
   if (quota.mode === 'losses' && s.losses >= quota.limit) return `本周已失败 ${s.losses} 场`;
 }
+export function normalizeSeats(plan: SeatPlan, students?: Student[]): SeatPlan {
+  const valid = students ? new Set(students.filter(student => !student.archived).map(student => student.id)) : undefined;
+  const assignments: Record<number, string> = {}, seen = new Set<string>();
+  for (const [key, id] of Object.entries(plan.assignments)) {
+    const index = Number(key);
+    if (!Number.isInteger(index) || index < 0 || index >= plan.rows * plan.cols || !id || seen.has(id) || (valid && !valid.has(id))) continue;
+    assignments[index] = id; seen.add(id);
+  }
+  return { ...plan, assignments, locked: [], blocked: [] };
+}
 export function randomizeSeats(plan: SeatPlan, students: Student[], rng = Math.random): SeatPlan {
+  const remaining = shuffle([...new Set(students.filter(student => !student.archived).map(student => student.id))], rng);
   const total = plan.rows * plan.cols;
-  const validStudents = new Set(students.filter(s => !s.archived).map(s => s.id));
-  const locked = plan.locked.filter(i => i < total && !plan.blocked.includes(i) && validStudents.has(plan.assignments[i]));
-  const assignments: Record<number, string> = {};
-  locked.forEach(i => { assignments[i] = plan.assignments[i]; });
-  const fixed = new Set(Object.values(assignments));
-  const remaining = shuffle(students.filter(s => !s.archived && !fixed.has(s.id)).map(s => s.id), rng);
-  const spaces = Array.from({ length: total }, (_, i) => i).filter(i => !locked.includes(i) && !plan.blocked.includes(i));
-  if (remaining.length > spaces.length) throw new Error('可用座位不足，请增加行列或减少空位');
-  spaces.forEach((seat, i) => { if (remaining[i]) assignments[seat] = remaining[i]; });
-  return { ...plan, locked, assignments };
+  if (remaining.length > total) throw new Error('可用座位不足，请增加行列');
+  return { ...plan, locked: [], blocked: [], assignments: Object.fromEntries(remaining.map((id, index) => [index, id])) };
 }
 export function moveStudent(plan: SeatPlan, studentId: string, target: number | null): SeatPlan {
-  const fromKey = Object.keys(plan.assignments).find(k => plan.assignments[Number(k)] === studentId);
+  if (target !== null && (!Number.isInteger(target) || target < 0 || target >= plan.rows * plan.cols)) throw new Error('目标座位不存在');
+  const current = normalizeSeats(plan);
+  const fromKey = Object.keys(current.assignments).find(key => current.assignments[Number(key)] === studentId);
   const from = fromKey === undefined ? undefined : Number(fromKey);
-  if (from !== undefined && plan.locked.includes(from)) throw new Error('请先解锁该学生的座位');
-  if (target !== null && (target < 0 || target >= plan.rows * plan.cols || plan.blocked.includes(target) || plan.locked.includes(target))) throw new Error('这个座位不可移动，请先解除锁定或空位设置');
-  const assignments = { ...plan.assignments };
+  const assignments = { ...current.assignments };
   const other = target === null ? undefined : assignments[target];
   if (from !== undefined) delete assignments[from];
   if (target !== null) assignments[target] = studentId;
   if (other && from !== undefined && from !== target) assignments[from] = other;
-  return { ...plan, assignments };
+  return { ...current, assignments };
 }
 export function resizeSeats(plan: SeatPlan, rows: number, cols: number): SeatPlan {
-  const assignments: Record<number, string> = {};
-  const blocked: number[] = [], locked: number[] = [];
-  for (let row = 0; row < Math.min(plan.rows, rows); row++) for (let col = 0; col < Math.min(plan.cols, cols); col++) {
-    const old = row * plan.cols + col, next = row * cols + col;
-    if (plan.assignments[old]) assignments[next] = plan.assignments[old];
-    if (plan.blocked.includes(old)) blocked.push(next);
-    if (plan.locked.includes(old)) locked.push(next);
+  if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1 || rows > 20 || cols > 20) throw new Error('座位行列不正确');
+  const current = normalizeSeats(plan), assignments: Record<number, string> = {};
+  for (let row = 0; row < Math.min(current.rows, rows); row++) for (let col = 0; col < Math.min(current.cols, cols); col++) {
+    const old = row * current.cols + col, next = row * cols + col;
+    if (current.assignments[old]) assignments[next] = current.assignments[old];
   }
-  return { ...plan, rows, cols, assignments, blocked, locked, aisles: plan.aisles.filter(x => x < cols) };
+  return { ...current, rows, cols, assignments, aisles: current.aisles.filter(value => value < cols) };
 }

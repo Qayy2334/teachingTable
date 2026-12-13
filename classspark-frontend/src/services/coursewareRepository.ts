@@ -135,3 +135,22 @@ export const coursewareRepository: typeof localRepository = {
   saveProgress: progress => remote() ? request<void>(path(progress.coursewareId)+'/progress',{method:'PUT',body:JSON.stringify(progress)}) : localRepository.saveProgress(progress),
   purge: document => remote() ? request<void>(path(document.id),{method:'DELETE'}) : localRepository.purge(document),
 };
+
+// Metadata deletion keeps original courseware files and other classes' progress.
+export async function cleanLocalDeletion(ownerId: string, kind: 'class' | 'bank', id: string): Promise<void> {
+  await seed(ownerId);
+  const storeName = kind === 'class' ? 'progress' : 'documents';
+  const transaction = (await open()).transaction(storeName, 'readwrite'), done = completed(transaction);
+  const cursorRequest = transaction.objectStore(storeName).openCursor();
+  cursorRequest.onsuccess = () => {
+    const cursor = cursorRequest.result;
+    if (!cursor) return;
+    const value = cursor.value;
+    if (value.ownerId === ownerId) {
+      if (kind === 'class' && value.classId === id) cursor.delete();
+      if (kind === 'bank' && value.bankId === id) cursor.update({ ...value, bankId: '', updatedAt: Date.now() });
+    }
+    cursor.continue();
+  };
+  await done;
+}

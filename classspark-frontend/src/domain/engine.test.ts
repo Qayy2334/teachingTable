@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createWorkspace } from '../data/seed';
-import { answerRound, commitMatch, eligibility, finishMatch, getStandings, makeMatch, moveStudent, randomizeSeats, resizeSeats, weekKey } from './engine';
+import { answerRound, commitMatch, eligibility, finishMatch, getStandings, makeMatch, moveStudent, normalizeSeats, randomizeSeats, resizeSeats, weekKey } from './engine';
 import type { Match, SeatPlan } from './types';
 import { DEFAULT_QUOTA } from './types';
 import { mergeQuestions, validateQuestions, validateStudents } from '../services/excel';
@@ -60,21 +60,40 @@ describe('课堂排位规则', () => {
     expect(eligibility({ ...row, losses: 3 }, { mode: 'losses', limit: 3 })).toBeTruthy();
   });
 });
-describe('随机排座与锁定', () => {
-  it('随机排座保持锁定学生、排除空位，且每名学生只出现一次', () => {
-    const students = fixture().students.filter(s => s.classId === 'class0').slice(0, 5);
+describe('直接拖放排座', () => {
+  it('旧锁定和空位设置不再限制随机排座，容量使用全部格子', () => {
+    const students = fixture().students.filter(student => student.classId === 'class0').slice(0, 6);
     const plan: SeatPlan = { rows: 2, cols: 3, aisles: [], blocked: [5], locked: [0], assignments: { 0: students[0].id } };
     const result = randomizeSeats(plan, students, () => .23);
-    expect(result.assignments[0]).toBe(students[0].id); expect(result.assignments[5]).toBeUndefined();
-    expect(new Set(Object.values(result.assignments)).size).toBe(5);
+    expect(result.locked).toEqual([]); expect(result.blocked).toEqual([]);
+    expect(new Set(Object.values(result.assignments)).size).toBe(6);
+    expect(result.assignments[5]).toBeDefined();
     expect(() => randomizeSeats(plan, [...students, { ...students[0], id: 'extra' }])).toThrow('座位不足');
   });
-  it('支持换位、移回待安排区；锁定不能被覆盖', () => {
-    const plan: SeatPlan = { rows: 2, cols: 2, aisles: [], blocked: [], locked: [3], assignments: { 0: 'a', 1: 'b', 3: 'c' } };
+  it('支持拖到空座、已有学生的座位，以及原来被锁定或禁用的座位', () => {
+    const plan: SeatPlan = { rows: 2, cols: 2, aisles: [], blocked: [2], locked: [3], assignments: { 0: 'a', 1: 'b', 3: 'c' } };
     expect(moveStudent(plan, 'a', 1).assignments).toEqual({ 0: 'b', 1: 'a', 3: 'c' });
-    expect(moveStudent(plan, 'a', null).assignments[0]).toBeUndefined();
-    expect(() => moveStudent(plan, 'a', 3)).toThrow(); expect(() => moveStudent(plan, 'c', 2)).toThrow();
-    const resized = resizeSeats(plan, 2, 1); expect(resized.assignments).toEqual({ 0: 'a' }); expect(resized.locked).toEqual([]);
+    expect(moveStudent(plan, 'c', 2).assignments).toEqual({ 0: 'a', 1: 'b', 2: 'c' });
+    expect(moveStudent(plan, 'a', 3).assignments).toEqual({ 0: 'c', 1: 'b', 3: 'a' });
+    expect(moveStudent(plan, 'a', null).assignments).toEqual({ 1: 'b', 3: 'c' });
+    expect(moveStudent(plan, 'a', 0).assignments).toEqual(plan.assignments);
+  });
+  it('从待安排区拖入已有人的座位，原学生回到待安排区；重复拖动不复制学生', () => {
+    const plan: SeatPlan = { rows: 1, cols: 2, aisles: [], blocked: [], locked: [], assignments: { 0: 'a' } };
+    const first = moveStudent(plan, 'b', 0);
+    expect(first.assignments).toEqual({ 0: 'b' });
+    const second = moveStudent(first, 'b', 1);
+    expect(second.assignments).toEqual({ 1: 'b' });
+    expect(moveStudent(second, 'b', null).assignments).toEqual({});
+  });
+  it('清理旧限制、重复、归档和越界的座位数据，缩小布局后释放超出范围的学生', () => {
+    const students = fixture().students.filter(student => student.classId === 'class0').slice(0, 2);
+    const plan: SeatPlan = { rows: 2, cols: 2, aisles: [1], blocked: [0], locked: [0], assignments: { 0: students[0].id, 1: students[0].id, 2: students[1].id, 3: 'deleted-student', 8: 'outside' } };
+    const clean = normalizeSeats(plan, students);
+    expect(clean.assignments).toEqual({ 0: students[0].id, 2: students[1].id });
+    expect(clean.locked).toEqual([]); expect(clean.blocked).toEqual([]);
+    expect(resizeSeats(clean, 1, 2).assignments).toEqual({ 0: students[0].id });
+    for (const target of [-1, 4, .5, NaN]) expect(() => moveStudent(clean, students[0].id, target)).toThrow('目标座位不存在');
   });
 });
 describe('导入校验与更新', () => {

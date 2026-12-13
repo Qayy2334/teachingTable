@@ -154,5 +154,64 @@ class BackendIntegrationTest {
         var replaced=stored.deepCopy().put("revision","v2");teacher.upload("lesson1",replaced,"bad.pptx",new byte[]{1,2,3},400);assertEquals("v1",teacher.json("GET","/courseware/lesson1",null,200).path("revision").asText());var newer=teacher.upload("lesson1",replaced,"lesson.pptx",pptx,200);assertEquals(0,teacher.call("GET","/courseware/lesson1/progress?revision=v2&classId=c1",null,200).body().length);
         teacher.upload("lesson1",newer.deepCopy().put("trashedAt",clock.now),null,null,200);teacher.call("DELETE","/courseware/lesson1",null,204);teacher.call("GET","/courseware/lesson1/file?revision=v1",null,404);
     }
+    @Test void batchStudentDeletionIsAtomicScopedAndKeepsSnapshots()throws Exception{
+        Client teacher=new Client().account(),other=new Client().account();var saved=teacher.seed();var data=(ObjectNode)saved.path("workspace").deepCopy();
+        ((ObjectNode)data.path("seats")).set("c1",Json.parse("{\"rows\":2,\"cols\":2,\"aisles\":[],\"blocked\":[],\"locked\":[0],\"assignments\":{\"0\":\"s1\",\"1\":\"s2\"}}"));
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        var request=Json.object().put("revision",saved.path("revision").asLong()).put("classId","c1").set("studentIds",Json.array().add("s1").add("missing"));
+        teacher.json("POST","/students/delete",request,400);assertEquals(2,teacher.get().path("workspace").path("students").size());
+        request.set("studentIds",Json.array().add("s1").add("s2"));request.put("classId","c2");teacher.json("POST","/students/delete",request,400);request.put("classId","c1");
+        request.put("revision",other.get().path("revision").asLong());other.json("POST","/students/delete",request,400);
+        request.put("revision",saved.path("revision").asLong()-1);teacher.json("POST","/students/delete",request,409);
+        var opened=teacher.start(saved,1);request.put("revision",opened.path("revision").asLong());teacher.json("POST","/students/delete",request,400);
+        String matchId=Json.text(opened.path("workspace").path("activeMatch"),"id");teacher.json("POST","/matches/"+matchId+"/cancel",Json.object(),200);
+        request.put("revision",teacher.get().path("revision").asLong());var deleted=teacher.json("POST","/students/delete",request,200).path("workspace");
+        assertEquals(0,deleted.path("students").size());assertEquals(0,deleted.path("seats").path("c1").path("assignments").size());assertEquals(0,deleted.path("seats").path("c1").path("locked").size());
+        assertEquals(1,deleted.path("matches").size());assertEquals("学生甲",deleted.path("matches").get(0).path("players").get(0).path("name").asText());assertEquals(0,teacher.get().path("workspace").path("students").size());
+    }
+    @Test void classDeletionCleansRosterRulesAndProgressButKeepsFilesAndHistory()throws Exception{
+        Client teacher=new Client().account();byte[] original=pptx();var saved=teacher.seed();var data=(ObjectNode)saved.path("workspace").deepCopy();
+        ((ObjectNode)data.path("quotas")).set("c1:chinese",Json.object().put("mode","matches").put("limit",5));
+        ((ObjectNode)data.path("seats")).set("c1",Json.parse("{\"rows\":2,\"cols\":2,\"aisles\":[],\"blocked\":[],\"locked\":[],\"assignments\":{\"0\":\"s1\"}}"));
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        teacher.upload("lesson",Json.object().put("id","lesson").put("revision","v1").put("name","课件").put("subjectId","chinese").put("bankId","b1"),"lesson.pptx",original,200);
+        for(String id:List.of("c1","c2"))teacher.call("PUT","/courseware/lesson/progress",Json.write(Json.object().put("revision","v1").put("classId",id).put("page",1)),204);
+        var opened=teacher.start(saved,1);long revision=opened.path("revision").asLong();
+        teacher.json("POST","/classes/c1/delete",Json.object().put("revision",revision),400);
+        var legacy=(ObjectNode)opened.path("workspace").deepCopy();legacy.set("classes",Json.array().add(legacy.path("classes").get(1)));legacy.set("students",Json.array());legacy.set("seats",Json.object());legacy.set("quotas",Json.object());
+        teacher.json("PUT","/workspace",Json.object().put("revision",revision).set("workspace",legacy),400);
+        teacher.json("POST","/matches/"+Json.text(opened.path("workspace").path("activeMatch"),"id")+"/cancel",Json.object(),200);
+        var deleted=teacher.json("POST","/classes/c1/delete",Json.object().put("revision",teacher.get().path("revision").asLong()),200).path("workspace");
+        assertEquals(1,deleted.path("classes").size());assertEquals("c2",deleted.path("classes").get(0).path("id").asText());assertEquals(0,deleted.path("students").size());assertEquals(0,deleted.path("seats").size());assertEquals(0,deleted.path("quotas").size());
+        assertEquals("一班",deleted.path("matches").get(0).path("className").asText());assertEquals(0,teacher.call("GET","/courseware/lesson/progress?revision=v1&classId=c1",null,200).body().length);
+        assertEquals(1,teacher.json("GET","/courseware/lesson/progress?revision=v1&classId=c2",null,200).path("page").asInt());assertArrayEquals(original,teacher.call("GET","/courseware/lesson/file?revision=v1",null,200).body());
+        teacher.json("POST","/classes/c1/delete",Json.object().put("revision",teacher.get().path("revision").asLong()),404);
+    }
+    @Test void bankDeletionUnlinksCoursewareIncludingTrashAndPreservesOriginalFiles()throws Exception{
+        Client teacher=new Client().account(),other=new Client().account();byte[] original=pptx();var saved=teacher.seed();other.seed();
+        var doc=Json.object().put("id","lesson").put("revision","v1").put("name","课件").put("subjectId","chinese").put("bankId","b1");
+        var stored=teacher.upload("lesson",doc.deepCopy(),"lesson.pptx",original,200);other.upload("lesson",doc.deepCopy(),"lesson.pptx",original,200);
+        var trash=teacher.upload("trash",doc.deepCopy().put("id","trash").put("trashedAt",clock.now),"trash.pptx",original,200);
+        var opened=teacher.start(saved,1);teacher.json("POST","/banks/b1/delete",Json.object().put("revision",opened.path("revision").asLong()),400);
+        teacher.json("POST","/matches/"+Json.text(opened.path("workspace").path("activeMatch"),"id")+"/cancel",Json.object(),200);
+        var deleted=teacher.json("POST","/banks/b1/delete",Json.object().put("revision",teacher.get().path("revision").asLong()),200).path("workspace");
+        assertEquals(0,deleted.path("banks").size());assertEquals(1,deleted.path("matches").size());assertFalse(deleted.path("matches").get(0).path("players").get(0).path("questions").isEmpty());
+        var updated=teacher.json("GET","/courseware/lesson",null,200);assertEquals("",updated.path("bankId").asText());assertEquals(stored.path("serverVersion").asLong()+1,updated.path("serverVersion").asLong());
+        assertEquals("",teacher.json("GET","/courseware/trash",null,200).path("bankId").asText());assertTrue(teacher.json("GET","/courseware/trash",null,200).has("trashedAt"));
+        assertEquals("b1",other.json("GET","/courseware/lesson",null,200).path("bankId").asText());assertEquals(1,other.get().path("workspace").path("banks").size());
+        assertArrayEquals(original,teacher.call("GET","/courseware/lesson/file?revision=v1",null,200).body());
+        teacher.upload("lesson",stored.deepCopy().put("bankId",""),null,null,409);
+    }
+    @Test void batchQuestionDeletionValidatesWholeSelectionAndKeepsActiveQuestionSnapshots()throws Exception{
+        Client teacher=new Client().account(),other=new Client().account();var opened=teacher.start(teacher.seed(),2);long revision=opened.path("revision").asLong();
+        var body=Json.object().put("revision",revision).set("questionIds",Json.array().add("q1").add("missing"));teacher.json("POST","/banks/b1/questions/delete",body,400);
+        assertEquals(2,teacher.get().path("workspace").path("banks").get(0).path("questions").size());
+        body.set("questionIds",Json.array());teacher.json("POST","/banks/b1/questions/delete",body,400);
+        body.set("questionIds",Json.array().add("q1").add("q2"));body.put("revision",other.get().path("revision").asLong());other.json("POST","/banks/b1/questions/delete",body,404);body.put("revision",revision);
+        var deleted=teacher.json("POST","/banks/b1/questions/delete",body,200).path("workspace");assertEquals(0,deleted.path("banks").get(0).path("questions").size());assertEquals(2,deleted.path("activeMatch").path("players").get(0).path("questions").size());
+        var active=deleted.path("activeMatch");String matchId=Json.text(active,"id");
+        for(int side=0;side<2;side++)for(var q:active.path("players").get(side).path("questions"))teacher.json("POST","/matches/"+matchId+"/answers",Json.object().put("side",side).put("questionId",Json.text(q,"id")).put("choice",q.path("answer").asInt()),200);
+        assertEquals(2,teacher.get().path("workspace").path("matches").get(0).path("players").get(0).path("correct").asInt());
+    }
     static byte[] pptx()throws IOException{var buffer=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(buffer)){zip.putNextEntry(new ZipEntry("[Content_Types].xml"));zip.write("<Types/>".getBytes(StandardCharsets.UTF_8));zip.closeEntry();zip.putNextEntry(new ZipEntry("ppt/presentation.xml"));zip.write("<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:sldIdLst><p:sldId id=\"256\"/><p:sldId id=\"257\"/></p:sldIdLst></p:presentation>".getBytes(StandardCharsets.UTF_8));zip.closeEntry();}return buffer.toByteArray();}
 }

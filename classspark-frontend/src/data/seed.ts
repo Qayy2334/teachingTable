@@ -72,5 +72,5 @@ export function createWorkspace(demo = true): Workspace {
     const winner = players[0].score === players[1].score ? (players[0].elapsed === players[1].elapsed ? null : players[0].elapsed < players[1].elapsed ? 0 : 1) : players[0].score > players[1].score ? 0 : 1;
     matches.push({ id: 'demo-' + i, classId: 'class0', subjectId, bankName: bank.name, createdAt, count: 10, duration: 180000, status: 'completed', players, winner });
   }
-  return { ...empty, classes, students, banks, matches, seats: { class0: { rows: 6, cols: 6, aisles: [2, 4], blocked: [], locked: [0, 1], assignments: Object.fromEntries(students.filter(s => s.classId === 'class0').map((s, i) => [i, s.id])), updatedAt: now } } };
+  return { ...empty, classes, students, banks, matches, seats: { class0: { rows: 6, cols: 6, aisles: [2, 4], blocked: [], locked: [], assignments: Object.fromEntries(students.filter(s => s.classId === 'class0').map((s, i) => [i, s.id])), updatedAt: now } } };
 }
