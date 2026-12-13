@@ -48,6 +48,23 @@ class BackendIntegrationTest {
             if(csrf==null)csrf=json("GET","/auth/csrf",null,200).path("token").asText();String boundary="classspark-"+UUID.randomUUID();ByteArrayOutputStream bytes=new ByteArrayOutputStream();bytes.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"document\"\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n"+Json.write(doc)+"\r\n").getBytes(StandardCharsets.UTF_8));if(file!=null){bytes.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));bytes.write(file);bytes.write("\r\n".getBytes(StandardCharsets.UTF_8));}bytes.write(("--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));var result=http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/courseware/"+id)).header("X-XSRF-TOKEN",csrf).header("Content-Type","multipart/form-data; boundary="+boundary).PUT(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())).build(),HttpResponse.BodyHandlers.ofString());assertEquals(expected,result.statusCode(),result.body());return Json.parse(result.body());
         }
     }
+    @Test void mixedOptionCountsPersistAndWorkThroughHttpMatches()throws Exception{
+        Client teacher=new Client().account();var initial=teacher.get();var data=Fixtures.workspace();var questions=(ArrayNode)data.path("banks").get(0).path("questions");
+        ((ObjectNode)questions.get(0)).set("options",Json.array().add("正确").add("错误"));
+        ((ObjectNode)questions.get(1)).set("options",Json.array().add("错误一").add("错误二").add("错误三").add("错误四").add("错误五").add("正确"));
+        ((ObjectNode)questions.get(1)).put("answer",5);
+        var saved=teacher.json("PUT","/workspace",Json.object().put("revision",initial.path("revision").asLong()).set("workspace",data),200);
+        assertEquals(2,saved.path("workspace").path("banks").get(0).path("questions").get(0).path("options").size());
+        assertEquals(6,teacher.get().path("workspace").path("banks").get(0).path("questions").get(1).path("options").size());
+        var opened=teacher.start(saved,2);var active=opened.path("workspace").path("activeMatch");String id=Json.text(active,"id");
+        for(int side=0;side<2;side++)for(var q:active.path("players").get(side).path("questions")){
+            assertEquals("正确",q.path("options").get(q.path("answer").asInt()).asText());
+            teacher.json("POST","/matches/"+id+"/answers",Json.object().put("side",side).put("questionId",Json.text(q,"id")).put("choice",q.path("options").size()),400);
+            teacher.json("POST","/matches/"+id+"/answers",Json.object().put("side",side).put("questionId",Json.text(q,"id")).put("choice",q.path("answer").asInt()),200);
+        }
+        var result=teacher.get().path("workspace").path("matches").get(0);
+        assertEquals(20,result.path("players").get(0).path("score").asInt());assertEquals(20,result.path("players").get(1).path("score").asInt());
+    }
     @Test void loginLogoutAndPersistentWorkspace()throws Exception{
         Client teacher=new Client();String email=UUID.randomUUID()+"@example.com";
         teacher.json("POST","/auth/register",Json.object().put("email",email).put("password","test-password-123").put("name","Login Test"),200);teacher.csrf=null;

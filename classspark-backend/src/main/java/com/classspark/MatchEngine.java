@@ -21,15 +21,15 @@ public final class MatchEngine {
             if(mode.equals("matches")&&row.path("played").asInt()>=limit||mode.equals("losses")&&row.path("losses").asInt()>=limit)throw ApiException.bad("学生已达到本周参赛限制");
             ObjectNode player=Json.object().put("studentId",studentId.asText()).put("name",Json.text(student,"name")).put("number",Json.text(student,"number")).put("avatar",student.path("avatar").asInt());
             ArrayNode randomized=Json.array();List<JsonNode> ordered=new ArrayList<>(questions);Collections.shuffle(ordered);
-            for(var q:ordered){ObjectNode copy=(ObjectNode)q.deepCopy();List<Integer> indexes=new ArrayList<>(List.of(0,1,2,3));Collections.shuffle(indexes);ArrayNode options=Json.array();indexes.forEach(i->options.add(q.path("options").get(i)));copy.set("options",options);copy.put("answer",indexes.indexOf(q.path("answer").asInt()));randomized.add(copy);}
+            for(var q:ordered){ObjectNode copy=(ObjectNode)q.deepCopy();List<Integer> indexes=new ArrayList<>();for(int i=0;i<q.path("options").size();i++)indexes.add(i);Collections.shuffle(indexes);ArrayNode options=Json.array();indexes.forEach(i->options.add(q.path("options").get(i)));copy.set("options",options);copy.put("answer",indexes.indexOf(q.path("answer").asInt()));randomized.add(copy);}
             player.set("questions",randomized);player.set("answers",Json.array());players.add(player);
         }
         ObjectNode match=Json.object().put("id",Json.id(request,"requestId")).put("classId",classId).put("subjectId",subjectId).put("bankId",bankId).put("bankName",Json.text(bank,"name")).put("count",count).put("duration",duration).put("startedAt",now).put("status","active");match.set("players",players);if(request.path("coursewareContext").isObject())match.set("coursewareContext",request.path("coursewareContext").deepCopy());return match;
     }
     public static void answer(ObjectNode match,JsonNode request,long now){
-        int side=Json.integer(request,"side",0,1),choice=Json.integer(request,"choice",0,3);String questionId=Json.id(request,"questionId");ObjectNode player=(ObjectNode)match.path("players").get(side);ArrayNode answers=(ArrayNode)player.path("answers");
+        int side=Json.integer(request,"side",0,1);String questionId=Json.id(request,"questionId");ObjectNode player=(ObjectNode)match.path("players").get(side);ArrayNode answers=(ArrayNode)player.path("answers");
         if(player.has("finishedAt")||now>=match.path("startedAt").asLong()+match.path("duration").asLong()||answers.size()>=match.path("count").asInt())return;
-        var current=player.path("questions").get(answers.size());if(!questionId.equals(Json.text(current,"id")))return;
+        var current=player.path("questions").get(answers.size());if(!questionId.equals(Json.text(current,"id")))return;int choice=Json.integer(request,"choice",0,current.path("options").size()-1);
         answers.add(Json.object().put("questionId",questionId).put("choice",choice).put("at",now));if(answers.size()==match.path("count").asInt())player.put("finishedAt",now);
     }
     public static ObjectNode finish(ObjectNode active,long now){

@@ -5,6 +5,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public final class WorkspaceValidator {
+    static final int MIN_OPTIONS=2,MAX_OPTIONS=26;
     public static void validate(ObjectNode data) {
         if(Json.write(data).length()>10*1024*1024)throw ApiException.bad("教学数据超过 10 MB，请拆分题库");
         var classes=Json.list(data,"classes",200);var subjects=Json.list(data,"subjects",100);var students=Json.list(data,"students",10000);var banks=Json.list(data,"banks",500);
@@ -15,7 +16,7 @@ public final class WorkspaceValidator {
         for(var s:subjects) {Json.required(s,"name",20);limited(s,"icon",20);limited(s,"color",20);}
         for(var s:students){String classId=Json.id(s,"classId"); if(!classIds.contains(classId))throw ApiException.bad("学生所属班级不存在");Json.required(s,"name",60);String number=Json.required(s,"number",40);if(!numbers.add(classId+":"+number))throw ApiException.bad("班内学号重复");Json.integer(s,"avatar",0,1000);studentClasses.put(Json.text(s,"id"),classId);}
         int questionCount=0;
-        for(var bank:banks){if(!subjectIds.contains(Json.id(bank,"subjectId")))throw ApiException.bad("题库科目不存在");Json.required(bank,"name",100);limited(bank,"description",300);var questions=Json.list(bank,"questions",5000);questionCount+=questions.size();unique(questions);for(var q:questions){Json.required(q,"text",1000);var options=Json.list(q,"options",4);if(options.size()!=4)throw ApiException.bad("题目必须有四个选项");Set<String> seen=new HashSet<>();for(var option:options){if(!option.isString()||option.asText().isBlank()||option.asText().length()>300||!seen.add(option.asText().trim()))throw ApiException.bad("选项不能为空或重复");}Json.integer(q,"answer",0,3);limited(q,"explanation",2000);}}
+        for(var bank:banks){if(!subjectIds.contains(Json.id(bank,"subjectId")))throw ApiException.bad("题库科目不存在");Json.required(bank,"name",100);limited(bank,"description",300);var questions=Json.list(bank,"questions",5000);questionCount+=questions.size();unique(questions);for(var q:questions){Json.required(q,"text",1000);var options=Json.list(q,"options",MAX_OPTIONS);if(options.size()<MIN_OPTIONS)throw ApiException.bad("每道题需要 2～26 个选项");Set<String> seen=new HashSet<>();for(var option:options){if(!option.isString()||option.asText().isBlank()||option.asText().length()>300||!seen.add(option.asText().trim()))throw ApiException.bad("选项不能为空或重复");}Json.integer(q,"answer",0,options.size()-1);limited(q,"explanation",2000);}}
         if(questionCount>20000)throw ApiException.bad("题目总数不能超过 20000");
         if(!data.path("quotas").isObject()||!data.path("seats").isObject())throw ApiException.bad("规则或座位表格式不正确");
         for(var entry:data.path("quotas").properties()){String[] ids=entry.getKey().split(":",-1);if(ids.length!=2||!classIds.contains(ids[0])||!subjectIds.contains(ids[1]))throw ApiException.bad("参赛规则的班级或科目不存在");String mode=Json.text(entry.getValue(),"mode");if(!Set.of("unlimited","matches","losses").contains(mode))throw ApiException.bad("参赛规则不正确");Json.integer(entry.getValue(),"limit",1,100);}

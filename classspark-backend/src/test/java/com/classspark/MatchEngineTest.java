@@ -18,4 +18,35 @@ class MatchEngineTest {
         {"rows":1,"cols":2,"aisles":[],"blocked":[],"locked":[],"assignments":{"0":"s1"}}
         """));assertThrows(ApiException.class,()->WorkspaceValidator.validate(seats));}
     @Test void quotaAppliedOnServer(){var data=Fixtures.workspace();var active=MatchEngine.start(data,Fixtures.start(),NOW);var record=MatchEngine.finish(active,NOW+10000);((ArrayNode)data.path("matches")).add(record);var request=Fixtures.start();((ObjectNode)request.path("quota")).put("mode","matches").put("limit",1);assertThrows(ApiException.class,()->MatchEngine.start(data,request,NOW+20000));}
+    @Test void variableOptionsPreserveAnswersAndValidateChoiceAgainstCurrentQuestion(){
+        var data=Fixtures.workspace();var questions=(ArrayNode)data.path("banks").get(0).path("questions");
+        ((ObjectNode)questions.get(0)).set("options",Json.array().add("正确").add("错误"));
+        ((ObjectNode)questions.get(1)).set("options",Json.array().add("正确").add("错误一").add("错误二").add("错误三").add("错误四").add("错误五"));
+        WorkspaceValidator.validate(data);var match=MatchEngine.start(data,Fixtures.start(),NOW);
+        for(int side=0;side<2;side++){
+            Set<Integer> counts=new HashSet<>();
+            for(var q:match.path("players").get(side).path("questions")){
+                counts.add(q.path("options").size());assertEquals("正确",q.path("options").get(q.path("answer").asInt()).asText());
+                var invalid=Json.object().put("side",side).put("questionId",Json.text(q,"id")).put("choice",q.path("options").size());
+                assertThrows(ApiException.class,()->MatchEngine.answer(match,invalid,NOW+10));
+                MatchEngine.answer(match,Json.object().put("side",side).put("questionId",Json.text(q,"id")).put("choice",q.path("answer").asInt()),NOW+20);
+            }
+            assertEquals(Set.of(2,6),counts);
+        }
+        var result=MatchEngine.finish(match,NOW+30);assertEquals(20,result.path("players").get(0).path("score").asInt());assertTrue(result.path("winner").isNull());
+    }
+    @Test void variableOptionsAllowUpperLimitAndRejectMissingDuplicateOrOutOfRangeChoices(){
+        for(int count:List.of(2,3,6,26)){
+            var data=Fixtures.workspace();var q=(ObjectNode)data.path("banks").get(0).path("questions").get(0);ArrayNode options=Json.array();
+            for(int i=0;i<count;i++)options.add("选项"+i);q.set("options",options);q.put("answer",count-1);WorkspaceValidator.validate(data);
+            q.put("answer",count);assertThrows(ApiException.class,()->WorkspaceValidator.validate(data));
+        }
+        for(int count:List.of(1,27)){
+            var data=Fixtures.workspace();ArrayNode options=Json.array();for(int i=0;i<count;i++)options.add("选项"+i);((ObjectNode)data.path("banks").get(0).path("questions").get(0)).set("options",options);
+            assertThrows(ApiException.class,()->WorkspaceValidator.validate(data));
+        }
+        var duplicate=Fixtures.workspace();((ObjectNode)duplicate.path("banks").get(0).path("questions").get(0)).set("options",Json.array().add("重复").add(" 重复 "));
+        assertThrows(ApiException.class,()->WorkspaceValidator.validate(duplicate));
+    }
+
 }
