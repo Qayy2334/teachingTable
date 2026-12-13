@@ -32,7 +32,7 @@ export function Seating() {
     setSelected({ classId, studentId: id });
   };
   return <>
-    <div className="no-print"><PageHeading title="班级座位表" subtitle="随机排座，轻松微调。锁定的位置，重新随机时也会留在原地。"><ClassSelect /></PageHeading></div>
+    <div className="no-print"><PageHeading title="班级座位表"><ClassSelect /></PageHeading></div>
     {!currentClass ? <section className="panel"><Empty title="先选择一个班级" description="到我的班级导入学生后，就可以开始排座了。" /></section> : <>
       <div className="seating-toolbar no-print"><div className="button-group"><Button onClick={randomize} disabled={!roster.length}><Shuffle size={17} />随机排座</Button><Button variant="secondary" onClick={() => setLayout(true)}><Settings2 size={17} />布局设置</Button><Button variant={editingSpaces ? 'primary' : 'secondary'} onClick={() => { setEditingSpaces(!editingSpaces); setSelected(null); }}><LayoutGrid size={17} />{editingSpaces ? '完成空位设置' : '设置空位'}</Button></div><div className="button-group"><button className="icon-button" aria-label="清空座位安排" onClick={() => setClear(true)}><RotateCcw size={18} /></button><Button variant="secondary" onClick={() => window.print()}><Printer size={17} />打印</Button><Button variant="secondary" onClick={() => { save(plan); notify('座位表已保存，重新打开会恢复当前安排'); }}><Save size={17} />保存座位表</Button></div></div>
       <div className="seating-workspace">

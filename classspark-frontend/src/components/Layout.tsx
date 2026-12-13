@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Armchair, ArrowUpRight, BookOpen, ChevronDown, CircleHelp, Clock3, LayoutDashboard, Presentation, LogOut, Menu, Settings2, Sparkles, Swords, Trophy, Users, X } from 'lucide-react';
+import { Armchair, ArrowUpRight, BookOpen, ChevronDown, Clock3, LayoutDashboard, Presentation, LogOut, Menu, Settings2, Sparkles, Swords, Trophy, Users, X } from 'lucide-react';
 import { request } from '../services/httpClient';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { Badge, Toasts } from './ui';
@@ -31,7 +31,7 @@ export function Layout() {
       
     </aside>
     <div className="workspace">
-      <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="打开导航" onClick={() => setOpen(!open)}>{open ? <X size={21} /> : <Menu size={21} />}</button><span className="breadcrumb-home">教学空间</span><span className="breadcrumb-divider">/</span><span>{current?.label || '设置与数据'}</span></div><div className="topbar-right"><span className="today-date">{new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'long' })}</span>{owner === 'demo' ? <Badge color="green">示例空间</Badge> : remote && <Badge color="green">{saving ? '正在保存' : '服务器模式'}</Badge>}<button className="icon-button help-button" title="查看使用说明" onClick={() => navigate('/settings')}><CircleHelp size={21} /></button><span className="topbar-line" /><button className="profile-button" onClick={() => navigate('/settings')}><span className="teacher-avatar">👩🏻‍🏫</span><span><strong>{data.profile.name}</strong><small>{data.profile.school || '我的教学空间'}</small></span><ChevronDown size={15} /></button></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="打开导航" onClick={() => setOpen(!open)}>{open ? <X size={21} /> : <Menu size={21} />}</button><span className="breadcrumb-home">教学空间</span><span className="breadcrumb-divider">/</span><span>{current?.label || '设置与数据'}</span></div><div className="topbar-right"><span className="today-date">{new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'long' })}</span>{owner === 'demo' && <Badge color="green">示例空间</Badge>}<span className="topbar-line" /><button className="profile-button" onClick={() => navigate('/settings')}><span className="teacher-avatar">👩🏻‍🏫</span><span><strong>{data.profile.name}</strong><small>{data.profile.school || '我的教学空间'}</small></span><ChevronDown size={15} /></button></div></header>
       {storageError && <div className="error-banner" role="alert">{storageError}{remote && <button onClick={retrySave}>重试保存</button>}</div>}
       {data.activeMatch && location.pathname !== '/arena' && <button className="resume-banner" onClick={() => navigate('/battle')}>有一场比赛正在进行，点击返回比赛 <ArrowUpRight size={16} /></button>}
       <main className="page-content"><Outlet context={{ classId, subjectId, setClassId, setSubjectId }} /></main>
