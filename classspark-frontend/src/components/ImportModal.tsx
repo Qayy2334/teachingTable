@@ -9,7 +9,7 @@ import type { ImportIssue, StudentRow } from '../services/excel';
 import { Badge, Button, Modal } from './ui';
 
 export function ImportModal({ kind, bankId, onClose }: { kind: 'students' | 'questions'; bankId?: string; onClose: () => void }) {
-  const { data, update, notify } = useWorkspace();
+  const { data, update, notify, saveBlocked } = useWorkspace();
   const bank = data.banks.find(b => b.id === bankId);
   const input = useRef<HTMLInputElement>(null);
   const [filename, setFilename] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -29,6 +29,7 @@ export function ImportModal({ kind, bankId, onClose }: { kind: 'students' | 'que
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const commit = () => {
+    if (saveBlocked) { setError('请先处理页面上的保存冲突，导入预览已保留'); return; }
     if (issues.length || !values.length || (kind === 'questions' && !bank)) return;
     if (kind === 'students') {
       update(previous => {
@@ -65,6 +66,6 @@ export function ImportModal({ kind, bankId, onClose }: { kind: 'students' | 'que
         {kind === 'questions' && mode === 'replace' && <label className="checkbox-label"><input type="checkbox" checked={confirmReplace} onChange={e => setConfirmReplace(e.target.checked)} />我确认替换当前题库；历史比赛的题目与结果继续保留。</label>}
         {kind === 'students' && <p className="muted small">没有出现在文件中的原有学生会继续保留，避免名单遗漏导致误删除。</p>}
       </>}
-    </div><footer><Button variant="secondary" onClick={onClose}>取消</Button><Button disabled={busy || !values.length || !!issues.length || !!error || (kind === 'questions' && mode === 'replace' && !confirmReplace)} onClick={commit}>确认导入 {values.length ? values.length + ' 条' : ''}</Button></footer>
+    </div><footer><Button variant="secondary" onClick={onClose}>取消</Button><Button disabled={saveBlocked || busy || !values.length || !!issues.length || !!error || (kind === 'questions' && mode === 'replace' && !confirmReplace)} onClick={commit}>确认导入 {values.length ? values.length + ' 条' : ''}</Button></footer>
   </Modal>;
 }

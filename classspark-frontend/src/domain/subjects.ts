@@ -13,3 +13,12 @@ export function removeSubject(data: Workspace, subjectId: string, courseware: re
     quotas: Object.fromEntries(Object.entries(data.quotas).filter(([key]) => key.split(':')[1] !== subjectId)),
   };
 }
+
+export function reorderSubjects<T extends { id: string }>(subjects: T[], sourceId: string, targetId: string, before: boolean): T[] {
+  if (sourceId === targetId) return subjects;
+  const source = subjects.find(subject => subject.id === sourceId);
+  if (!source || !subjects.some(subject => subject.id === targetId)) return subjects;
+  const next = subjects.filter(subject => subject.id !== sourceId);
+  next.splice(next.findIndex(subject => subject.id === targetId) + (before ? 0 : 1), 0, source);
+  return next.every((subject, i) => subject === subjects[i]) ? subjects : next;
+}

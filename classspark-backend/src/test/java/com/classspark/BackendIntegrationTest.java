@@ -28,6 +28,7 @@ class BackendIntegrationTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry properties){properties.add("spring.datasource.url",()->POSTGRES.getJdbcUrl("postgres","postgres"));properties.add("spring.datasource.username",()->"postgres");properties.add("spring.datasource.password",()->"");properties.add("classspark.storage-root",()->System.getProperty("java.io.tmpdir")+"/classspark-test-"+UUID.randomUUID());}
     @Value("${local.server.port}") int port;
     @Autowired TestClock clock;
+    @Autowired WorkspaceService workspaceService;
     @AfterAll static void close()throws Exception{POSTGRES.close();}
     @BeforeEach void time(){clock.now=Instant.parse("2026-12-07T00:00:00Z").toEpochMilli();}
     static class TestClock extends Clock {volatile long now;public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId zone){return this;}public Instant instant(){return Instant.ofEpochMilli(now);}public long millis(){return now;}}
@@ -213,5 +214,32 @@ class BackendIntegrationTest {
         for(int side=0;side<2;side++)for(var q:active.path("players").get(side).path("questions"))teacher.json("POST","/matches/"+matchId+"/answers",Json.object().put("side",side).put("questionId",Json.text(q,"id")).put("choice",q.path("answer").asInt()),200);
         assertEquals(2,teacher.get().path("workspace").path("matches").get(0).path("players").get(0).path("correct").asInt());
     }
+    @Test void subjectOrderPersistsAcrossSavesAppendDeletionAndLegacyData()throws Exception{
+        Client teacher=new Client().account(),other=new Client().account();var saved=teacher.seed();var data=(ObjectNode)saved.path("workspace").deepCopy();
+        var chinese=data.path("subjects").get(0);
+        data.set("subjects",Json.array().add(Json.object().put("id","z-science").put("name","科学")).add(chinese).add(Json.object().put("id","a-art").put("name","美术")));
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        assertEquals(List.of("z-science","chinese","a-art"),subjectIds(teacher.get()));
+        for(var subject:saved.path("workspace").path("subjects"))assertFalse(subject.has("sortOrder"));
+        data=(ObjectNode)saved.path("workspace").deepCopy();((ArrayNode)data.path("subjects")).add(Json.object().put("id","000-new").put("name","音乐"));
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        assertEquals(List.of("z-science","chinese","a-art","000-new"),subjectIds(teacher.get()));
+        data=(ObjectNode)saved.path("workspace").deepCopy();var old=data.path("subjects");data.set("subjects",Json.array().add(old.get(2)).add(old.get(3)).add(old.get(0)).add(old.get(1)));
+        saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        assertEquals(List.of("a-art","000-new","z-science","chinese"),subjectIds(teacher.get()));
+        ((ObjectNode)data.path("profile")).put("school","更新学校");saved=teacher.json("PUT","/workspace",Json.object().put("revision",saved.path("revision").asLong()).set("workspace",data),200);
+        assertEquals(List.of("a-art","000-new","z-science","chinese"),subjectIds(teacher.get()));
+        teacher.json("POST","/subjects/z-science/delete",Json.object().put("revision",saved.path("revision").asLong()-1),409);
+        saved=teacher.json("POST","/subjects/z-science/delete",Json.object().put("revision",saved.path("revision").asLong()),200);
+        assertEquals(List.of("a-art","000-new","chinese"),subjectIds(teacher.get()));
+        assertEquals(List.of("chinese","english","math"),subjectIds(other.get()));
+        String owner=teacher.json("GET","/me",null,200).path("id").asText();
+        workspaceService.database().update("UPDATE cs_subject SET payload=payload-'sortOrder' WHERE teacher_id=?",owner);
+        var legacy=teacher.get();assertEquals(List.of("000-new","a-art","chinese"),subjectIds(legacy));
+        var legacyData=(ObjectNode)legacy.path("workspace").deepCopy();var subjects=legacyData.path("subjects");legacyData.set("subjects",Json.array().add(subjects.get(2)).add(subjects.get(0)).add(subjects.get(1)));
+        teacher.json("PUT","/workspace",Json.object().put("revision",legacy.path("revision").asLong()).set("workspace",legacyData),200);
+        assertEquals(List.of("chinese","000-new","a-art"),subjectIds(teacher.get()));
+    }
+    static List<String> subjectIds(ObjectNode envelope){List<String> ids=new ArrayList<>();for(var subject:envelope.path("workspace").path("subjects"))ids.add(Json.text(subject,"id"));return ids;}
     static byte[] pptx()throws IOException{var buffer=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(buffer)){zip.putNextEntry(new ZipEntry("[Content_Types].xml"));zip.write("<Types/>".getBytes(StandardCharsets.UTF_8));zip.closeEntry();zip.putNextEntry(new ZipEntry("ppt/presentation.xml"));zip.write("<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:sldIdLst><p:sldId id=\"256\"/><p:sldId id=\"257\"/></p:sldIdLst></p:presentation>".getBytes(StandardCharsets.UTF_8));zip.closeEntry();}return buffer.toByteArray();}
 }

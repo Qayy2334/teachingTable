@@ -67,19 +67,34 @@ export function commitMatch(data: Workspace, matchId: string, now = Date.now()):
   if (now < data.activeMatch.startedAt + data.activeMatch.duration && !data.activeMatch.players.every(p => p.finishedAt !== undefined)) return data;
   return { ...data, matches: [...data.matches, finishMatch(data.activeMatch, now)], activeMatch: undefined };
 }
-export function getStandings(data: Workspace, classId: string, subjectId: string, week = weekKey()): Standing[] {
-  const map = new Map(data.students.filter(s => s.classId === classId).map(s => [s.id, { student: s, points: 0, played: 0, wins: 0, losses: 0, draws: 0, rank: 0 }]));
-  data.matches.filter(m => m.classId === classId && m.subjectId === subjectId && m.status === 'completed' && weekKey(m.createdAt) === week).sort((a, b) => a.createdAt - b.createdAt).forEach(m => {
-    m.players.forEach((p, i) => {
-      const s = map.get(p.studentId); if (!s) return;
-      s.played++;
-      if (m.winner === null) s.draws++;
-      else if (m.winner === i) { s.points += 10; s.wins++; }
-      else { s.points = Math.max(0, s.points - 5); s.losses++; }
+// null selects the class total. Each subject keeps its own zero floor.
+export function getStandings(data: Workspace, classId: string, subjectId: string | null, week = weekKey()) {
+  const map = new Map(data.students.filter(s => s.classId === classId).map(student => [student.id, {
+    student, points: 0, played: 0, wins: 0, losses: 0, draws: 0, rank: 0, subjectPoints: new Map<string, number>(),
+  }]));
+  const matches = data.matches.filter(m => m.status === 'completed' && m.classId === classId
+    && (subjectId === null || m.subjectId === subjectId) && weekKey(m.createdAt) === week);
+  matches.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const match of matches) {
+    match.players.forEach((player, side) => {
+      const row = map.get(player.studentId);
+      if (!row) return;
+      row.played++;
+      const previous = row.subjectPoints.get(match.subjectId) ?? 0;
+      let points = previous;
+      if (match.winner === null) row.draws++;
+      else if (match.winner === side) { row.wins++; points += 10; }
+      else { row.losses++; points = Math.max(0, previous - 5); }
+      row.subjectPoints.set(match.subjectId, points);
+      row.points += points - previous;
     });
+  }
+  const rows = [...map.values()].filter(x => !x.student.archived || x.played > 0).sort((a, b) =>
+    b.points - a.points || Number(!a.played) - Number(!b.played)
+    || a.student.number.localeCompare(b.student.number, 'zh-CN', { numeric: true }));
+  rows.forEach((row, i) => {
+    if (row.played) row.rank = i > 0 && rows[i - 1].points === row.points ? rows[i - 1].rank : i + 1;
   });
-  const rows = [...map.values()].filter(x => !x.student.archived || x.played > 0).sort((a, b) => b.points - a.points || a.student.number.localeCompare(b.student.number, 'zh-CN', { numeric: true }));
-  rows.forEach((row, i) => { row.rank = i > 0 && rows[i - 1].points === row.points ? rows[i - 1].rank : i + 1; });
   return rows;
 }
 export function eligibility(s: Standing | undefined, quota: Quota): string | undefined {

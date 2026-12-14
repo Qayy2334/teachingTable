@@ -22,5 +22,9 @@ public class WorkspaceController {
     @PostMapping("/matches/{id}/finish") Object finish(Principal p,@PathVariable String id){return matches.finish(p.getName(),id);}
     @PostMapping("/matches/{id}/cancel") Object cancel(Principal p,@PathVariable String id){return matches.cancel(p.getName(),id);}
     @PostMapping("/matches/{id}/revoke") Object revoke(Principal p,@PathVariable String id,@RequestBody ObjectNode body){return matches.revoke(p.getName(),id,body);}
+    @GetMapping("/leaderboard/total")
+    Object totalStandings(Principal p, @RequestParam String classId, @RequestParam(required=false) String week) {
+        return standings(p, classId, null, week);
+    }
     @GetMapping("/leaderboard") Object standings(Principal p,@RequestParam String classId,@RequestParam String subjectId,@RequestParam(required=false) String week){ObjectNode envelope=workspace.get(p.getName());return MatchEngine.standings((ObjectNode)envelope.path("workspace"),classId,subjectId,week==null?MatchEngine.week(workspace.now()):week);}
 }

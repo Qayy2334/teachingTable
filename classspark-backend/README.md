@@ -55,6 +55,7 @@ java -jar target/classspark-backend-1.0.0.jar
 | `POST /api/matches/{id}/finish` | 仅在双方完成或服务器截止后结算 |
 | `POST /api/matches/{id}/cancel` | 取消活跃比赛，不计排位和名额 |
 | `POST /api/matches/{id}/revoke` | `{reason}`，撤销已完成记录并重新计算榜单 |
+| `GET /api/leaderboard/total` | 班级总分周榜，传 classId 和可选的 week（周一 YYYY-MM-DD）。points 为各科周积分之和，subjectPoints 按科目 ID 列出参赛科目积分，未参赛学生 rank 为 0。 |
 | `GET /api/leaderboard` | 查询参数 classId、subjectId、week（周一 YYYY-MM-DD，可省略） |
 | `GET /api/courseware` | 当前教师全部课件，含回收站状态 |
 | `GET /api/courseware/{id}` | 单份课件信息，含 serverVersion |
@@ -72,7 +73,7 @@ java -jar target/classspark-backend-1.0.0.jar
 
 为兼容现有 React 前端，首版使用工作区聚合保存接口。后端会重新校验字段、每题 2～26 个选项及对应答案、班内学号、引用关系、学生班级和座位唯一性，再在一个 PostgreSQL 事务中保存到各业务表；不是将整个工作区作为单个 JSON blob 存储。各表的 payload 使用 JSONB 保留前端模型，常用的教师、班级、科目、学号和时间字段单独建索引。
 
-revision 是工作区的乐观版本。不同设备并发修改时返回 409，不静默覆盖。课件使用独立 serverVersion。工作区保存时提交的 matches / activeMatch 不参与更新；比赛只能通过专用接口发生。
+revision 是工作区的乐观版本。不同设备并发修改时返回 409，不静默覆盖。前端会读取最新数据，合并互不重叠的修改后以最新 revision 重试；同题或同一资料的冲突保留本机草稿，由教师处理。课件使用独立 serverVersion。工作区保存时提交的 matches / activeMatch 不参与更新；比赛只能通过专用接口发生。
 
 首版限额：200 个班级、10000 名学生、500 个题库、单库 5000 题、总计 20000 题、教学元数据 10 MB。比赛每人 1–100 题、10 秒–30 分钟。单个课件最多 100 MB / 200 页，PPTX 解压最多 256 MB / 20000 条目。
 

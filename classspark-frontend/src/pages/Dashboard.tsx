@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { getStandings, weekKey, dateLabel } from '../domain/engine';
-import { Avatar, Badge, Button, ClassSelect, Empty, SubjectTabs, useScope } from '../components/ui';
+import { Avatar, Badge, Button, ClassSelect, Empty, SubjectTabs, useRankingScope, useScope } from '../components/ui';
 import { ImportModal } from '../components/ImportModal';
 
 export function Dashboard() {
+  const ranking = useRankingScope();
   const { data } = useWorkspace(), { classId, subjectId, setClassId } = useScope(), navigate = useNavigate();
   const [importing, setImporting] = useState(false);
-  const roster = data.students.filter(s => !s.archived), standings = getStandings(data, classId, subjectId), completed = data.matches.filter(m => m.status === 'completed'), weekMatches = completed.filter(m => weekKey(m.createdAt) === weekKey());
+  const roster = data.students.filter(s => !s.archived), standings = getStandings(data, classId, ranking.total ? null : subjectId).filter(row => row.played > 0), completed = data.matches.filter(m => m.status === 'completed'), weekMatches = completed.filter(m => weekKey(m.createdAt) === weekKey());
   const classMatches = weekMatches.filter(m => m.classId === classId);
   const counts = Array.from({ length: 7 }, (_, i) => { const day = new Date(Date.parse(weekKey() + 'T00:00:00+08:00') + i * 86400_000); return classMatches.filter(m => new Date(m.createdAt + 8 * 3600_000).toISOString().slice(0, 10) === day.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })).length; });
   const max = Math.max(...counts, 4), recent = [...completed].sort((a, b) => b.createdAt - a.createdAt).slice(0, 4);
@@ -25,7 +26,7 @@ export function Dashboard() {
       </div>
       <aside className="dashboard-rail">
         <section className="panel quick-panel"><div className="panel-heading"><h3>课堂快捷入口</h3><Zap size={17} className="purple-text" /></div><button className="quick-action" onClick={() => setImporting(true)}><span className="quick-icon purple-soft"><Upload size={20} /></span><span><strong>导入学生名单</strong></span><Plus size={16} /></button><button className="quick-action" onClick={() => navigate('/courseware')}><span className="quick-icon purple-soft"><Presentation size={20} /></span><span><strong>打开我的课件</strong></span><Plus size={16} /></button><button className="quick-action" onClick={() => navigate('/banks')}><span className="quick-icon green-soft"><BookOpen size={20} /></span><span><strong>管理我的题库</strong></span><Plus size={16} /></button><button className="quick-action" onClick={() => navigate('/seating')}><span className="quick-icon yellow-soft"><Armchair size={20} /></span><span><strong>调整班级座位</strong></span><Plus size={16} /></button></section>
-        <section className="panel mini-leaderboard"><div className="panel-heading"><div><h3>本周排名</h3></div></div><SubjectTabs /><div className="mini-podium">{standings.slice(0, 3).map((s, i) => <div className={'mini-winner place-' + i} key={s.student.id}>{i === 0 && <span className="winner-crown">👑</span>}<Avatar index={s.student.avatar} size={i === 0 ? 'lg' : 'md'} /><strong>{s.student.name}</strong><span>{s.points} <small>分</small></span><div className="mini-podium-base">{s.rank}</div></div>)}</div><Button variant="secondary" className="full-width" onClick={() => navigate('/leaderboard')}><Trophy size={16} />查看班级周榜</Button></section>
+        <section className="panel mini-leaderboard"><div className="panel-heading"><div><h3>本周排名</h3></div></div><SubjectTabs ranking={ranking} /><div className="mini-podium">{!standings.length && <span>暂无排名</span>}{standings.slice(0, 3).map((s, i) => <div className={'mini-winner place-' + i} key={s.student.id}>{i === 0 && <span className="winner-crown">👑</span>}<Avatar index={s.student.avatar} size={i === 0 ? 'lg' : 'md'} /><strong>{s.student.name}</strong><span>{s.points} <small>分</small></span><div className="mini-podium-base">{s.rank}</div></div>)}</div><Button variant="secondary" className="full-width" onClick={() => navigate(ranking.total ? '/leaderboard?scope=total' : '/leaderboard')}><Trophy size={16} />查看班级周榜</Button></section>
         
       </aside>
     </div>{importing && <ImportModal kind="students" onClose={() => setImporting(false)} />}

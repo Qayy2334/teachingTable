@@ -36,3 +36,23 @@
 .selection-toolbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 0; }
 .selection-toolbar label { display: flex; align-items: center; gap: 8px; }
 .delete-error { color: #b83e52; margin-top: 16px; }
+
+.error-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.recovery-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+.recovery-actions .button { font-size: 12px; padding: 8px 12px; }
+
+.subject-tabs { max-width: 100%; flex-wrap: wrap; }
+.subject-tabs button[data-sort-subject] { position: relative; touch-action: pan-y; user-select: none; }
+.subject-drag-grip { opacity: .5; flex-shrink: 0; cursor: grab; }
+.subject-sort-handle { touch-action: none; cursor: grab; flex-shrink: 0; }
+.subject-sort-handle:active, .subject-tabs button[data-sort-subject]:active { cursor: grabbing; }
+.subject-sort-dragging { opacity: .45; }
+.subject-sort-ghost { position: fixed; z-index: 1000; pointer-events: none; padding: 10px 16px; border: 1px solid #a17ac8; border-radius: 10px; background: white; color: #8056a9; box-shadow: 0 8px 24px #35234525; font-size: 13px; }
+.subject-tabs .subject-sort-before::before, .subject-tabs .subject-sort-after::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: #9061c7; }
+.subject-tabs .subject-sort-before::before { left: -3px; }
+.subject-tabs .subject-sort-after::after { right: -3px; }
+.subject-settings-list > div { position: relative; }
+.subject-settings-list .subject-icon { font-size: 25px; width: 41px; height: 41px; display: flex; align-items: center; justify-content: center; border-radius: 11px; background: #f7f1fc; flex-shrink: 0; }
+.subject-settings-list .subject-sort-before::before, .subject-settings-list .subject-sort-after::after { content: ''; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: #9061c7; }
+.subject-settings-list .subject-sort-before::before { top: -9px; }
+.subject-settings-list .subject-sort-after::after { bottom: -9px; }

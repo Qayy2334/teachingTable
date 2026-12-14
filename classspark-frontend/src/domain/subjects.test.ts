@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorkspace } from '../data/seed';
 import { makeMatch, finishMatch } from './engine';
 import { DEFAULT_QUOTA } from './types';
-import { removeSubject } from './subjects';
+import { removeSubject, reorderSubjects } from './subjects';
 
 describe('删除科目', () => {
   it('删除空科目并清理该科目规则，保留其他教学数据和输入对象', () => {
@@ -47,5 +47,21 @@ describe('删除科目', () => {
     const document = { subjectId: 'chinese', trashedAt: Date.now() };
     expect(() => removeSubject(data, 'chinese', [document])).toThrow('含回收站');
     expect(removeSubject(data, 'english', [document]).subjects.map(subject => subject.id)).toEqual(['chinese', 'math']);
+  });
+});
+
+describe('科目拖动排序', () => {
+  it('支持向前、向后和首尾拖动，保留科目对象和源数组', () => {
+    const subjects = createWorkspace().subjects, original = subjects.map(s => s.id);
+    expect(reorderSubjects(subjects, 'math', 'chinese', true).map(s => s.id)).toEqual(['math', 'chinese', 'english']);
+    expect(reorderSubjects(subjects, 'chinese', 'math', false).map(s => s.id)).toEqual(['english', 'math', 'chinese']);
+    expect(reorderSubjects(subjects, 'chinese', 'english', false)[1]).toBe(subjects[0]);
+    expect(subjects.map(s => s.id)).toEqual(original);
+  });
+  it('放回原位置或目标不存在时不改变顺序', () => {
+    const subjects = createWorkspace().subjects;
+    expect(reorderSubjects(subjects, 'chinese', 'english', true)).toBe(subjects);
+    expect(reorderSubjects(subjects, 'chinese', 'chinese', false)).toBe(subjects);
+    expect(reorderSubjects(subjects, 'missing', 'chinese', true)).toBe(subjects);
   });
 });

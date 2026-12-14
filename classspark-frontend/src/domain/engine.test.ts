@@ -50,6 +50,27 @@ describe('课堂排位规则', () => {
     const row = getStandings(data, 'class0', 'chinese').find(s => s.student.id === 'class0-s0')!;
     expect(row.points).toBe(10); expect(row.played).toBe(1); expect(row.losses).toBe(0);
   });
+  it('总榜按科目分别保底，汇总胜负平，按所选班级和周次隔离', () => {
+    const data = fixture(), time = Date.parse('2026-12-13T16:00:00Z');
+    const base = finishMatch(makeMatch(data, 'class0', 'chinese', 'idioms', ['class0-s0', 'class0-s1'], 1, 180000, DEFAULT_QUOTA));
+    const match = (offset: number, subjectId: string, winner: Match['winner']): Match =>
+      ({ ...base, id: String(offset), createdAt: time + offset, subjectId, winner });
+    data.matches = [
+      match(2, 'english', 0), match(1, 'english', 1), match(0, 'chinese', 0), match(3, 'chinese', null),
+      match(-1, 'english', 1), { ...match(4, 'english', 1), classId: 'class1' },
+      { ...match(5, 'chinese', 1), status: 'cancelled' }, { ...match(6, 'chinese', 1), status: 'revoked' },
+    ];
+    const total = () => getStandings(data, 'class0', null, '2026-12-14');
+    const [first, second, absent] = total();
+    expect(first).toMatchObject({ points: 20, played: 4, wins: 2, losses: 1, draws: 1, rank: 1 });
+    expect(Object.fromEntries(first.subjectPoints)).toEqual({ chinese: 10, english: 10 });
+    expect(second).toMatchObject({ points: 5, played: 4, wins: 1, losses: 2, draws: 1, rank: 2 });
+    expect(absent).toMatchObject({ played: 0, rank: 0 });
+    expect(getStandings(data, 'class0', null, '2026-12-07')[0].points).toBe(10);
+    expect(getStandings(data, 'class0', 'chinese', '2026-12-14')[0]).toMatchObject({ points: 10, played: 2 });
+    data.matches[0].status = 'revoked';
+    expect(total().slice(0, 2).map(r => [r.points, r.rank])).toEqual([[10, 1], [10, 1]]);
+  });
   it('分科、按周隔离；周一以 UTC+8 为分界', () => {
     expect(weekKey(Date.parse('2026-12-13T15:59:59Z'))).toBe('2026-12-07');
     expect(weekKey(Date.parse('2026-12-13T16:00:00Z'))).toBe('2026-12-14');

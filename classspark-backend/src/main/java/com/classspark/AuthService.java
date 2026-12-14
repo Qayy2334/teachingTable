@@ -41,7 +41,7 @@ public class AuthService implements ApplicationRunner {
         db.update("INSERT INTO cs_teacher(id,email,password_hash,name,created_at) VALUES(?,?,?,?,?)",id,email,passwords.encode(password),name.trim(),now);
         db.update("INSERT INTO cs_workspace(teacher_id,updated_at) VALUES(?,?)",id,now);
         String[] ids={"chinese","english","math"},names={"语文","英语","数学"},icons={"📚","🔤","🧮"},colors={"purple","green","yellow"};
-        for(int i=0;i<ids.length;i++) db.update("INSERT INTO cs_subject(teacher_id,id,payload) VALUES(?,?,CAST(? AS jsonb))",id,ids[i],Json.write(Json.object().put("id",ids[i]).put("name",names[i]).put("icon",icons[i]).put("color",colors[i])));
+        for(int i=0;i<ids.length;i++) db.update("INSERT INTO cs_subject(teacher_id,id,payload) VALUES(?,?,CAST(? AS jsonb))",id,ids[i],Json.write(Json.object().put("id",ids[i]).put("name",names[i]).put("icon",icons[i]).put("color",colors[i]).put("sortOrder",i)));
         return id;
     }
     public String login(String rawEmail,String password) {

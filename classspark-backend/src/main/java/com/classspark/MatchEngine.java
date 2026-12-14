@@ -43,11 +43,51 @@ public final class MatchEngine {
         record.put("status","completed").put("createdAt",Math.min(Math.min(finished,start+duration),now));return record;
     }
     public static List<ObjectNode> standings(ObjectNode workspace,String classId,String subjectId,String week){
-        Map<String,ObjectNode> map=new LinkedHashMap<>();for(var student:workspace.path("students"))if(classId.equals(Json.text(student,"classId"))){ObjectNode row=Json.object().put("points",0).put("played",0).put("wins",0).put("losses",0).put("draws",0);row.set("student",student);map.put(Json.text(student,"id"),row);}
-        List<JsonNode> matches=new ArrayList<>();workspace.path("matches").forEach(matches::add);matches.sort(Comparator.comparingLong((JsonNode m)->m.path("createdAt").asLong()).thenComparing(m->Json.text(m,"id")));
-        for(var match:matches){if(!"completed".equals(Json.text(match,"status"))||!classId.equals(Json.text(match,"classId"))||!subjectId.equals(Json.text(match,"subjectId"))||!week(match.path("createdAt").asLong()).equals(week))continue;
-            for(int side=0;side<2;side++){ObjectNode row=map.get(Json.text(match.path("players").get(side),"studentId"));if(row==null)continue;row.put("played",row.path("played").asInt()+1);if(match.path("winner").isNull())row.put("draws",row.path("draws").asInt()+1);else if(match.path("winner").asInt()==side)row.put("wins",row.path("wins").asInt()+1).put("points",row.path("points").asInt()+10);else row.put("losses",row.path("losses").asInt()+1).put("points",Math.max(0,row.path("points").asInt()-5));}}
-        List<ObjectNode> rows=new ArrayList<>(map.values().stream().filter(s->!s.path("student").path("archived").asBoolean()||s.path("played").asInt()>0).toList());rows.sort(Comparator.comparingInt((ObjectNode r)->-r.path("points").asInt()).thenComparing(r->Json.text(r.path("student"),"number")));for(int i=0;i<rows.size();i++)rows.get(i).put("rank",i>0&&rows.get(i-1).path("points").asInt()==rows.get(i).path("points").asInt()?rows.get(i-1).path("rank").asInt():i+1);return rows;
+        Map<String,ObjectNode> map = new LinkedHashMap<>();
+        for (var student : workspace.path("students")) {
+            if (!classId.equals(Json.text(student, "classId"))) continue;
+            ObjectNode row = Json.object().put("points", 0).put("played", 0).put("wins", 0).put("losses", 0).put("draws", 0);
+            row.set("student", student);
+            if (subjectId == null) row.set("subjectPoints", Json.object());
+            map.put(Json.text(student, "id"), row);
+        }
+        List<JsonNode> matches = new ArrayList<>();
+        for (var match : workspace.path("matches")) {
+            if ("completed".equals(Json.text(match, "status")) && classId.equals(Json.text(match, "classId"))
+                && (subjectId == null || subjectId.equals(Json.text(match, "subjectId")))
+                && week(match.path("createdAt").asLong()).equals(week)) matches.add(match);
+        }
+        matches.sort(Comparator.comparingLong((JsonNode m) -> m.path("createdAt").asLong()).thenComparing(m -> Json.text(m, "id")));
+        for (var match : matches) {
+            String subject = Json.text(match, "subjectId");
+            for (int side = 0; side < 2; side++) {
+                ObjectNode row = map.get(Json.text(match.path("players").get(side), "studentId"));
+                if (row == null) continue;
+                row.put("played", row.path("played").asInt() + 1);
+                boolean draw = match.path("winner").isNull();
+                boolean win = !draw && match.path("winner").asInt() == side;
+                String result = draw ? "draws" : win ? "wins" : "losses";
+                row.put(result, row.path(result).asInt() + 1);
+                // Apply the floor within the subject before updating the class total.
+                int total = row.path("points").asInt();
+                int previous = subjectId == null ? row.path("subjectPoints").path(subject).asInt(0) : total;
+                int points = Math.max(0, previous + (draw ? 0 : win ? 10 : -5));
+                if (subjectId == null) ((ObjectNode) row.path("subjectPoints")).put(subject, points);
+                row.put("points", total + points - previous);
+            }
+        }
+        List<ObjectNode> rows = new ArrayList<>(map.values());
+        rows.removeIf(row -> row.path("student").path("archived").asBoolean() && row.path("played").asInt() == 0);
+        rows.sort(Comparator.comparingInt((ObjectNode r) -> -r.path("points").asInt())
+            .thenComparing(r -> r.path("played").asInt() == 0)
+            .thenComparing(r -> Json.text(r.path("student"), "number")));
+        int rank = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            if (i == 0 || rows.get(i - 1).path("points").asInt() != row.path("points").asInt()) rank = i + 1;
+            row.put("rank", row.path("played").asInt() == 0 ? 0 : rank);
+        }
+        return rows;
     }
     static ObjectNode find(JsonNode nodes,String id){for(var node:nodes)if(id.equals(Json.text(node,"id")))return (ObjectNode)node;throw ApiException.bad("关联记录不存在");}
     private MatchEngine(){}
